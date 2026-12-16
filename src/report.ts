@@ -1,6 +1,6 @@
 import type { Clip } from './audio'
 import type { Mode, Segment } from './analysis'
-import { compare, type Target } from './reference'
+import { align, compare, type Target } from './reference'
 export function report(
   c: Clip,
   mode: Mode,
@@ -41,19 +41,21 @@ export function report(
       '  segments=' +
       parts.length +
       '  tones=' +
-      parts.map((s) => s.tone ?? '?').join(' '),
+      parts.map((s) => (s.first === null ? '5?' : (s.tone ?? '?'))).join(' '),
     'ref=' +
       JSON.stringify(phrase) +
       '  target=' +
       targets
         .map(
-          (t) => t.mark + '(' + (t.base === t.tone ? '' : t.base + '→') + (t.ambiguous ? '?' : t.tone) + ')',
+          (t) =>
+            t.mark + '(' + (t.base === t.tone ? '' : t.base + '→') + (t.ambiguous ? '?' : t.tone || 5) + ')',
         )
         .join(' '),
   ]
   if (issue) lines.push('! ' + issue)
+  const aligned = align(parts, targets)
   parts.forEach((s, i) => {
-    const target = parts.length === targets.length ? targets[i] : undefined
+    const target = aligned[i]
     const v = compare(s, target)
     lines.push(
       '#' +
@@ -63,20 +65,22 @@ export function report(
         '–' +
         s.end.toFixed(3) +
         's  T' +
-        (s.tone ?? '?') +
+        (s.first === null ? '5?' : (s.tone ?? '?')) +
         '  ' +
-        Math.round(s.first) +
-        '→' +
-        Math.round(s.last) +
-        'Hz  p08–92=' +
-        Math.round(s.bottom) +
-        '–' +
-        Math.round(s.top) +
-        '  Δ=' +
-        s.delta.toFixed(1) +
-        'st  q=' +
-        s.quality.toFixed(2) +
-        '  ' +
+        (s.first === null
+          ? 'F0=?  '
+          : Math.round(s.first) +
+            '→' +
+            Math.round(s.last) +
+            'Hz  p08–92=' +
+            Math.round(s.bottom) +
+            '–' +
+            Math.round(s.top) +
+            '  Δ=' +
+            s.delta.toFixed(1) +
+            'st  q=' +
+            s.quality.toFixed(2) +
+            '  ') +
         (target ? target.mark + ' ' + v.kind : '–') +
         (s.reason && s.tone ? '  ' + s.reason : '') +
         (v.kind === 'match' || (!target && s.tone) || v.message === s.reason + '.' ? '' : '  ' + v.message),

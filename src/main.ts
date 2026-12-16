@@ -30,7 +30,7 @@ import {
 } from 'lucide'
 import { segments, limit, type Segment, type Mode } from './analysis'
 import { clip, audio, capture, loadFile, wav, type Clip } from './audio'
-import { parse, compare, names, type Target } from './reference'
+import { align, parse, compare, names, type Target } from './reference'
 import { chart, extent, colors, tints } from './chart'
 import { demo } from './demo'
 import { report } from './report'
@@ -177,8 +177,8 @@ function readPhrase() {
   preview.replaceChildren()
   for (const t of targets) {
     const tag = make('b', '', t.mark + (t.ambiguous ? '?' : ''))
-    tag.style.color = colors[t.ambiguous ? 0 : t.tone]
-    tag.title = t.label + ' · ' + (t.base !== t.tone ? t.base + ' → ' : '') + t.tone
+    tag.style.color = colors[t.ambiguous ? 0 : t.tone || 5]
+    tag.title = t.label + ' · ' + (t.base !== t.tone ? t.base + ' → ' : '') + (t.tone || 5)
     preview.append(tag)
   }
   phrase.style.width = phrase.value
@@ -195,7 +195,9 @@ function readPhrase() {
     : '100%'
   el('clear').hidden = !phrase.value
   phrase.setAttribute('aria-invalid', String(!!refError))
-  const changes = targets.filter((t) => t.tone !== t.base).map((t) => t.label + ' ' + t.base + ' → ' + t.tone)
+  const changes = targets
+    .filter((t) => t.tone !== t.base)
+    .map((t) => t.label + ' ' + t.base + ' → ' + (t.tone || 5))
   message(
     el('hint'),
     refError ||
@@ -208,7 +210,7 @@ function readPhrase() {
 }
 function warning() {
   if (!parts.length) return 'Нет устойчивых голосовых участков (65–500 Гц). Проверьте микрофон и громкость.'
-  if (targets.length && parts.length !== targets.length)
+  if (targets.length && !align(parts, targets).length)
     return (
       'Участков в записи — ' + parts.length + ', слогов в цели — ' + targets.length + '. Сверка отключена.'
     )
@@ -224,6 +226,7 @@ function glyph(part: Segment) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   svg.setAttribute('viewBox', '0 0 34 28')
   const path = document.createElementNS(svg.namespaceURI, 'path')
+  if (part.first === null) return make('span', 'glyph', '·')
   const points = part.points
   const min = Math.min(...points.map((p) => p.hz)),
     max = Math.max(...points.map((p) => p.hz))
@@ -255,6 +258,7 @@ function renderRows() {
   results.replaceChildren()
   detail.textContent = live ? 'Предварительный анализ во время записи' : instruction
   message(el('notice'), live ? '' : warning())
+  const aligned = live ? [] : align(parts, targets)
   const n = parts.length
   el('count').textContent =
     n +
@@ -268,7 +272,7 @@ function renderRows() {
   parts.forEach((s, i) => {
     if (live && i < n - 10) return
     const t = s.tone ?? 0
-    const target = !live && n === targets.length ? targets[i] : undefined
+    const target = aligned[i]
     const v = compare(s, target)
     const row = document.createElement('button')
     row.className = 'row'
@@ -277,15 +281,17 @@ function renderRows() {
     row.disabled = live
     const label = make('span', 'infoText')
     const hz =
-      Math.round(s.first) +
-      ' → ' +
-      (s.tone === 3
-        ? Math.round(s.bottom) + ' → '
-        : s.tone === 4 && s.top > s.first * 1.12
-          ? Math.round(s.top) + ' → '
-          : '') +
-      Math.round(s.last) +
-      ' Гц'
+      s.first === null
+        ? 'Без устойчивой F0'
+        : Math.round(s.first) +
+          ' → ' +
+          (s.tone === 3
+            ? Math.round(s.bottom) + ' → '
+            : s.tone === 4 && s.top > s.first * 1.12
+              ? Math.round(s.top) + ' → '
+              : '') +
+          Math.round(s.last) +
+          ' Гц'
     const title = t
       ? t + ' тон' + (s.reason ? '?' : '') + ' · ' + (t === 3 ? 'Спад и подъём' : names[t])
       : 'Тон не определён'
@@ -572,7 +578,14 @@ createIcons({
 })
 for (const b of document.querySelectorAll<HTMLButtonElement>('button[title]'))
   b.setAttribute('aria-label', b.title)
-el('licenses').textContent = ['Inter', interLicense, 'Lucide', lucideLicense, 'pinyin-pro', pinyinLicense].join('\n')
+el('licenses').textContent = [
+  'Inter',
+  interLicense,
+  'Lucide',
+  lucideLicense,
+  'pinyin-pro',
+  pinyinLicense,
+].join('\n')
 new ResizeObserver(redraw).observe(el('plot'))
 document.fonts.ready.then(redraw)
 setDemo()

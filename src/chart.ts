@@ -1,7 +1,7 @@
 import type { Clip } from './audio'
 import type { Segment } from './analysis'
-export const colors = ['#858ca5', '#7251f3', '#0bb397', '#f39824', '#f45270']
-export const tints = ['#f0f1f8', '#f0ecff', '#e1f9f3', '#fff3df', '#ffe9ef']
+export const colors = ['#858ca5', '#7251f3', '#0bb397', '#f39824', '#f45270', '#287cc2']
+export const tints = ['#f0f1f8', '#f0ecff', '#e1f9f3', '#fff3df', '#ffe9ef', '#e4f2ff']
 const hzLabel = (hz: number) => Math.round(hz) + ' Гц'
 const grid = '#e3e5ee'
 export const extent = (clip: Clip) => clip.pcm.length / clip.rate

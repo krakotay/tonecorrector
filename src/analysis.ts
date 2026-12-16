@@ -1,9 +1,9 @@
 // The acoustic path has no text input or dictionary dependencies.
 export type Mode = 'slow' | 'fast'
-export type Tone = 1 | 2 | 3 | 4
+export type Tone = 1 | 2 | 3 | 4 | 5
 export type Frame = { t: number; hz: number | null; rms: number; level?: number; quality: number }
 export type Voice = Frame & { hz: number }
-export type Segment = {
+type Pitched = {
   start: number
   end: number
   points: Voice[]
@@ -17,6 +17,17 @@ export type Segment = {
   delta: number
   quality: number
 }
+export type Segment =
+  | Pitched
+  | {
+      start: number
+      end: number
+      tone: 5
+      points: []
+      first: null
+      interrupted: false
+      reason: string
+    }
 export const hop = 0.01
 export const limit = 60
 export const settings = {
@@ -142,7 +153,7 @@ export class Tracker {
   }
 }
 
-export function classify(points: Voice[], mode: Mode): Segment {
+export function classify(points: Voice[], mode: Mode): Pitched {
   const hz = points.map((p) => p.hz)
   const n = hz.length
   const side = Math.max(2, Math.round(n * 0.2))
@@ -168,9 +179,11 @@ export function classify(points: Voice[], mode: Mode): Segment {
   // a sustained crest near the loud part, before averaging the endpoints.
   const fall = st(top, hz[n - 1])
   const fallingVowel =
-    crest >= 2 && crest <= n - 5 &&
+    crest >= 2 &&
+    crest <= n - 5 &&
     level(points[crest]) >= 0.45 * Math.max(...points.map(level)) &&
-    fall > 2.4 && st(top, hz[n - 3]) > 0.9 &&
+    fall > 2.4 &&
+    st(top, hz[n - 3]) > 0.9 &&
     hz.slice(-4).every((v, i) => v <= hz[n - 5 + i] * 1.01)
   let reason = '',
     tone: Tone | null = null
@@ -192,8 +205,7 @@ export function classify(points: Voice[], mode: Mode): Segment {
   else if (delta < -1.8 && st(top, first) < 1.4 && st(last, bottom) < 1.65) tone = 4
   else reason = 'Форма неоднозначна'
   if (tone && interrupted) reason = 'В середине пропала частота. Граница слога и тон неуверенные'
-  else if (tone === 4 && fallingVowel && fall < 4)
-    reason = 'Короткий спад в конце. Четвёртый тон неуверенный'
+  else if (tone === 4 && fallingVowel && fall < 4) reason = 'Короткий спад в конце. Четвёртый тон неуверенный'
   else if (tone === 1 && delta > 1.8) reason = 'Сначала подъём, затем ровный участок. Проверьте начало слога'
   else if (tone === 4 && st(top, first) > 2) reason = 'Перед спадом был подъём. Проверьте начало слога'
   return { start, end, points, interrupted, first, last, bottom, top, delta, quality, tone, reason }
@@ -279,8 +291,8 @@ export function segments(frames: Frame[], mode: Mode): Segment[] {
     })
     .filter((r) => r.length >= 3)
     .flatMap((r) => divide(r, mode))
-  if (mode === 'fast') return groups
-  const result: Segment[] = []
+  if (mode === 'fast') return neutralTones(groups, frames)
+  const result: Pitched[] = []
   for (const s of groups) {
     const prev = result.at(-1)
     // Creaky voice can suppress periodicity near the bottom of T3.
@@ -302,6 +314,83 @@ export function segments(frames: Frame[], mode: Mode): Segment[] {
       }
     }
     result.push(s)
+  }
+  return neutralTones(result, frames)
+}
+
+// A reduced vowel may be too weak for YIN. Look for a new short burst
+// after consonant noise and a minimum in both bands. Never invent F0.
+function weakVowel(frames: Frame[], prev: Pitched, until: number): Segment | undefined {
+  const offset = Math.round((prev.end - frames[0].t) / hop)
+  const peak = Math.max(...prev.points.map(level))
+  const stop = Math.min(frames.length, offset + 40)
+  for (let i = offset + 9; i < stop && frames[i].t < until; i++) {
+    const floor = frames[i]
+    if (level(floor) > peak * 0.04 || floor.rms > 0.004) continue
+    const noise = frames.slice(i - 8, i).filter((f) => level(f) > 0.009 && level(f) > 1.8 * f.rms)
+    if (noise.length < 3) continue
+    let j = i + 1
+    while (j < stop && frames[j].t < until && level(frames[j]) > Math.max(0.005, level(floor) * 2)) j++
+    const burst = frames.slice(i + 1, j)
+    if (burst.length < 4 || burst.length > 13 || j === stop || frames[j].t >= until) continue
+    const loudest = Math.max(...burst.map(level))
+    if (loudest < 0.012 || loudest > peak * 0.45 || burst.filter((f) => f.rms > 0.004).length < 3) continue
+    if (Math.max(...burst.map((f) => f.rms)) < 2 * floor.rms) continue
+    return {
+      start: burst[0].t,
+      end: burst.at(-1)!.t,
+      tone: 5,
+      points: [],
+      first: null,
+      interrupted: false,
+      reason: 'Возможен нейтральный тон. Слышен короткий тихий звук без устойчивой высоты',
+    }
+  }
+}
+
+function neutralTones(groups: Pitched[], frames: Frame[]): Segment[] {
+  const result: Segment[] = []
+  for (let i = 0; i < groups.length; i++) {
+    const current = groups[i]
+    result.push(current)
+    if (!current.tone || current.tone === 5 || current.interrupted) continue
+    const next = groups[i + 1]
+    const peak = Math.max(...current.points.map(level))
+    if (next && next.start - current.end < 0.4) {
+      const nextPeak = Math.max(...next.points.map(level))
+      const ratio = nextPeak / peak
+      // Ignore residual pitch in a fricative only if a separate vowel follows.
+      if (next.points.length < 5 && ratio < 0.12) {
+        const weak = weakVowel(frames, current, groups[i + 2]?.start ?? Infinity)
+        if (weak && weak.start > next.end) {
+          result.push(weak)
+          i++
+          continue
+        }
+      }
+      const gapStart = Math.round((current.end - frames[0].t) / hop) + 1
+      const gapEnd = Math.round((next.start - frames[0].t) / hop)
+      const valley = Math.min(...frames.slice(gapStart, gapEnd).map(level))
+      const duration = next.end - next.start + hop
+      if (
+        next.start - current.end >= 0.04 &&
+        next.points.length >= 5 &&
+        duration <= 0.14 &&
+        duration < 0.7 * (current.end - current.start + hop) &&
+        nextPeak > valley * 1.8 &&
+        ratio < 0.75 &&
+        next.quality >= 0.78 &&
+        !next.interrupted &&
+        (current.tone !== 4 || next.first < current.top * 0.8) &&
+        next.points.every((p, k) => !k || Math.abs(st(p.hz, next.points[k - 1].hz)) < 4)
+      ) {
+        result.push({ ...next, tone: 5, reason: '' })
+        i++
+        continue
+      }
+    }
+    const weak = weakVowel(frames, current, next?.start ?? Infinity)
+    if (weak) result.push(weak)
   }
   return result
 }

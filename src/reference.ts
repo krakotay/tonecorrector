@@ -2,9 +2,9 @@ import { convert, pinyin } from 'pinyin-pro'
 import type { Segment, Tone } from './analysis'
 
 export type Target = { label: string; mark: string; tone: number; base: number; ambiguous: boolean }
-export const names = ['Неясный', 'Ровный', 'Восходящий', 'Нисходяще-восходящий', 'Нисходящий']
+export const names = ['Неясный', 'Ровный', 'Восходящий', 'Нисходяще-восходящий', 'Нисходящий', 'Нейтральный']
 export const advice = [
-  'Укажите нейтральный тон цифрой 5.',
+  'Произнесите слог короче и тише предыдущего.',
   'Удерживайте ноту ровно в верхней части своего диапазона.',
   'Начните со средней высоты и поднимите голос к концу.',
   'Опуститесь ниже, затем поднимите голос. В связной речи подъём может исчезнуть.',
@@ -58,6 +58,13 @@ function latin(token: string): Target {
 // Two valid divisions require the learner to supply a boundary.
 function markedWord(word: string): Target[] {
   const numMarks = (s: string) => s.normalize('NFD').match(/[\u0300\u0301\u0304\u030c]/g)?.length ?? 0
+  // Unmarked repeated finals in xièxie, māma, etc. Explicit digits win.
+  if (numMarks(word) === 1 && word.length % 2 === 0) {
+    const first = word.slice(0, word.length / 2)
+    const second = word.slice(word.length / 2).toLowerCase()
+    if (numMarks(first) && convert(first.toLowerCase(), { format: 'toneNone' }) === second)
+      return [latin(first), latin(second + '5')]
+  }
   if (numMarks(word) < 2) return [latin(word)]
   const ways: Target[][][] = Array.from({ length: word.length + 1 }, () => [])
   ways[0].push([])
@@ -78,6 +85,10 @@ function markedWord(word: string): Target[] {
   return matches[0]
 }
 
+// Only listed reduplications weaken. Words like 天天 retain both tones.
+const neutralWords =
+  /谢谢|謝謝|看看|听听|聽聽|想想|试试|試試|说说|說說|问问|問問|找找|笑笑|坐坐|等等|星星|朋友|时候|時候|东西|名字|孩子|明白|暖和|舒服|休息|事情|怎么|这么|那么|什么|认识|喜欢|衣服|漂亮|妈妈|爸爸|哥哥|姐姐|妹妹|弟弟|爷爷|奶奶/gu
+
 export function parse(text: string): Target[] {
   if (!text.trim()) return []
   if (text.length > 500) throw Error('Фраза длиннее 500 символов.')
@@ -91,12 +102,16 @@ export function parse(text: string): Target[] {
       if (/^\p{Script=Han}+$/u.test(word)) {
         const original = pinyin(word, { type: 'all', toneSandhi: false })
         const actual = pinyin(word, { type: 'all', toneSandhi: true })
+        const weak = new Set<number>()
+        for (const match of word.matchAll(neutralWords)) {
+          weak.add([...word.slice(0, match.index)].length + 1)
+        }
         actual.forEach((v, i) => {
           if (!v.isZh || !v.pinyin) throw Error('Нет чтения для «' + v.origin + '». Введите пиньинь.')
           group.push({
             label: v.origin,
-            mark: v.pinyin,
-            tone: v.num,
+            mark: weak.has(i) ? convert(v.pinyin, { format: 'toneNone' }) : v.pinyin,
+            tone: weak.has(i) ? 0 : v.num,
             base: original[i].num,
             ambiguous: false,
           })
@@ -123,14 +138,29 @@ export function parse(text: string): Target[] {
   return out
 }
 
+// Repeat only complete phrases with an audible pause between attempts.
+export function align(parts: Segment[], targets: Target[]): Target[] {
+  const size = targets.length
+  if (!size || parts.length % size) return []
+  if (parts.length === size) return targets
+  for (let i = 1; i < parts.length; i++) {
+    const gap = parts[i].start - parts[i - 1].end
+    if (gap >= 0.6 !== (i % size === 0)) return []
+  }
+  return parts.map((_, i) => targets[i % size])
+}
+
 export type Verdict = { kind: 'match' | 'miss' | 'info'; message: string }
 export function compare(s: Segment, target?: Target): Verdict {
   if (!s.tone) return { kind: 'info', message: s.reason + '. Попробуйте произнести слог отдельно.' }
-  if (s.interrupted) return { kind: 'info', message: s.reason + '.' }
+  if (s.interrupted || (s.tone === 5 && s.reason)) return { kind: 'info', message: s.reason + '.' }
   if (s.reason && (!target || target.tone === s.tone)) return { kind: 'info', message: s.reason + '.' }
   if (!target) return { kind: 'info', message: 'Без сверки. ' + description(s.tone) }
   if (target.ambiguous) return { kind: 'info', message: 'Цепочка третьих тонов. Расставьте паузы запятыми.' }
-  if (target.tone === 0) return { kind: 'info', message: 'Нейтральный тон. По одной высоте оценить нельзя.' }
+  if (target.tone === 0)
+    return s.tone === 5
+      ? { kind: 'match', message: 'Короткий безударный слог. Признаки нейтрального тона совпали.' }
+      : { kind: 'info', message: 'Нейтральный тон не подтверждён. ' + advice[0] }
   if (s.tone === target.tone)
     return { kind: 'match', message: 'Контур совпал с ' + target.mark + '. ' + description(s.tone) }
   if (target.tone === 3 && (s.tone === 4 || s.tone === 1))
@@ -150,5 +180,6 @@ function description(t: Tone) {
     'Слышен подъём.',
     'Есть спад и подъём.',
     'Высота снижается.',
+    'Слог короче и тише предыдущего.',
   ][t]
 }

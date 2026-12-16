@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { analyze, Tracker, segments } from '../src/analysis'
-import { parse, compare } from '../src/reference'
+import { align, parse, compare } from '../src/reference'
 import { demo } from '../src/demo'
 import { wav, clip } from '../src/audio'
 import { report } from '../src/report'
@@ -65,7 +65,12 @@ describe('Акустика без подсказки', () => {
       const parts = segments(frames, mode)
       expect(parts.map((s) => s.tone)).toEqual([1, 4])
       expect(compare(parts[1], parse('re4')[0]).kind).toBe('info')
-      expect(segments(frames.map((p) => ({ ...p, level: 0.06 })), mode)).toHaveLength(1)
+      expect(
+        segments(
+          frames.map((p) => ({ ...p, level: 0.06 })),
+          mode,
+        ),
+      ).toHaveLength(1)
     }
   })
   test('Поток совпадает с анализом целого файла', () => {
@@ -107,6 +112,42 @@ describe('Акустика без подсказки', () => {
   })
 })
 describe('Сверка', () => {
+  test('Нейтральное чтение зависит от слова и явной разметки', () => {
+    for (const word of ['谢谢', '謝謝', 'xièxie', 'xie4xie5', 'xie4xie0'])
+      expect(parse(word).map((t) => t.mark)).toEqual(['xiè', 'xie'])
+    expect(parse('谢谢谢谢你').map((t) => t.tone)).toEqual([4, 0, 4, 0, 3])
+    expect(parse('天天 想想 朋友 妈妈').map((t) => t.tone)).toEqual([1, 1, 3, 0, 2, 0, 1, 0])
+    expect(parse('xie4xie4').map((t) => t.tone)).toEqual([4, 4])
+  })
+  test('Сверка повторов и слабый звук без измеренной высоты', () => {
+    const frames = Array.from({ length: 55 }, (_, i) => {
+      const voiced = i < 20
+      const hiss = i >= 24 && i < 32
+      const weak = i >= 36 && i < 42
+      return {
+        t: i / 100,
+        hz: voiced ? 210 - i * 6 : null,
+        quality: voiced ? 0.96 : 0,
+        level: voiced ? 0.3 : hiss ? 0.03 : weak ? 0.02 : 0,
+        rms: voiced ? 0.1 : hiss ? 0.003 : weak ? 0.008 : 0,
+      }
+    })
+    const targets = parse('谢谢')
+    const parts = segments(frames, 'slow')
+    expect(parts.map((s) => s.tone)).toEqual([4, 5])
+    expect(parts[1].points).toHaveLength(0)
+    expect(compare(parts[1], targets[1]).kind).toBe('info')
+    expect(segments(frames.slice(0, 36), 'slow')).toHaveLength(1)
+    const repeats = [...parts, ...parts.map((s) => ({ ...s, start: s.start + 2, end: s.end + 2 }))]
+    expect(align(repeats, targets)).toEqual([...targets, ...targets])
+    expect(align(repeats.slice(0, 3), targets)).toEqual([])
+    for (let i = 36; i < 42; i++) {
+      frames[i].hz = 125 - (i - 36) * 3
+      frames[i].quality = 0.95
+    }
+    const measured = segments(frames, 'slow')
+    expect(compare(measured[1], targets[1]).kind).toBe('match')
+  })
   test('Чтение и изменения тонов', () => {
     for (const text of ['你好', 'ni3hao3', 'nǐ hǎo', 'nǐhǎo'])
       expect(parse(text).map((t) => t.mark)).toEqual(['ní', 'hǎo'])
