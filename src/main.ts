@@ -1,3 +1,5 @@
+import { calibration } from './calibration'
+import { applyRegister } from './register'
 import interLicense from '../node_modules/@fontsource/inter/LICENSE' with { type: 'text' }
 import lucideLicense from '../node_modules/lucide/LICENSE' with { type: 'text' }
 import pinyinLicense from '../node_modules/pinyin-pro/LICENSE' with { type: 'text' }
@@ -99,7 +101,7 @@ function iconButton(b: HTMLButtonElement, icon: typeof Play, title: string) {
   b.setAttribute('aria-label', title)
 }
 function state() {
-  for (const id of ['slow', 'fast', 'upload', 'play', 'save', 'copy', 'demo'])
+  for (const id of ['slow', 'fast', 'upload', 'play', 'save', 'copy', 'demo', 'calibrate'])
     button(id).disabled = live || busy
   rec.disabled = busy
   rec.classList.toggle('live', live)
@@ -210,7 +212,10 @@ function readPhrase() {
 }
 function warning() {
   if (!parts.length) return 'Нет устойчивых голосовых участков (65–500 Гц). Проверьте микрофон и громкость.'
-  if (targets.length && !align(parts, targets).length)
+  const aligned = align(parts, targets)
+  if (aligned.length && aligned.length < parts.length)
+    return 'Сверена первая фраза. Дополнительные слоги показаны отдельно.'
+  if (targets.length && !aligned.length)
     return (
       'Участков в записи — ' + parts.length + ', слогов в цели — ' + targets.length + '. Сверка отключена.'
     )
@@ -218,8 +223,10 @@ function warning() {
   return ''
 }
 function updateLog() {
+  const range = register()
   log.textContent =
     report(current, mode, parts, phrase.value, targets, [refError, warning()].filter(Boolean).join(' ')) +
+    (range ? '\nregister Hz low=' + range.low.toFixed(1) + ' high=' + range.high.toFixed(1) : '') +
     (lastError ? '\nERROR ' + lastError : '')
 }
 function glyph(part: Segment) {
@@ -285,7 +292,7 @@ function renderRows() {
         ? 'Без устойчивой F0'
         : Math.round(s.first) +
           ' → ' +
-          (s.tone === 3
+          (s.tone === 3 && !s.shortThird
             ? Math.round(s.bottom) + ' → '
             : s.tone === 4 && s.top > s.first * 1.12
               ? Math.round(s.top) + ' → '
@@ -293,7 +300,11 @@ function renderRows() {
           Math.round(s.last) +
           ' Гц'
     const title = t
-      ? t + ' тон' + (s.reason ? '?' : '') + ' · ' + (t === 3 ? 'Спад и подъём' : names[t])
+      ? t +
+        ' тон' +
+        (s.reason ? '?' : '') +
+        ' · ' +
+        (s.first !== null && s.shortThird ? 'Низкий' : t === 3 ? 'Спад и подъём' : names[t])
       : 'Тон не определён'
     label.append(
       make('strong', '', title),
@@ -329,7 +340,7 @@ function redraw() {
   if (!current) return
   el('all').hidden = !focus
   source.hidden = !!focus
-  plot.draw(current, parts, live, focus)
+  plot.draw(current, parts, live, focus, register())
   timeline()
 }
 function render() {
@@ -344,6 +355,8 @@ function render() {
   source.title = current.source === 'demo' ? 'Синтетический пример четырёх контуров' : ''
   source.classList.toggle('live', live)
   parts = segments(current.tracker.frames, mode)
+  const range = register()
+  if (range) applyRegister(parts, range)
   redraw()
   renderRows()
   if (!live) updateLog()
@@ -371,7 +384,20 @@ function setDemo() {
   const { pcm, rate } = demo()
   setClip(clip(pcm, rate, 'demo'))
 }
+const calibrationPanel = calibration(render, () => rec.click())
+function register() {
+  return current.source === 'demo' ? undefined : calibrationPanel.profile
+}
+el('calibrate').onclick = () => {
+  stopPlay()
+  calibrationPanel.open()
+}
 rec.onclick = async () => {
+  if (calibrationPanel.needed) {
+    stopPlay()
+    calibrationPanel.open(true)
+    return
+  }
   if (stopMic) {
     busy = true
     state()
@@ -544,7 +570,7 @@ textFile.onchange = async () => {
     fail(Error('Не удалось прочитать TXT в UTF-8. ' + describe(e)))
   }
 }
-el('examples').onclick = () => menu(el('choices').hidden)
+el('examples').onclick = () => menu(Boolean(el('choices').hidden))
 document.addEventListener('click', (e) => {
   if (!(e.target as HTMLElement).closest('.examples')) menu(false)
 })

@@ -7,6 +7,7 @@ type Pitched = {
   start: number
   end: number
   points: Voice[]
+  shortThird?: boolean
   tone: Tone | null
   reason: string
   interrupted: boolean

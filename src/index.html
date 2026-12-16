@@ -11,6 +11,7 @@
   <header><div class="wrap flex">
     <div class="brand"><svg viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="12" fill="#6b50ee"/><path d="M8 17v5m5-10v14m6-19v24m6-18v11m5-8v4" stroke="white" stroke-width="3" stroke-linecap="round"/></svg>Tone<span>Lab</span></div>
     <div class="local"><i></i>Локальный режим</div>
+    <button id="calibrate"><i data-lucide="audio-lines"></i>Калибровка</button>
     <button id="help"><i data-lucide="circle-help"></i>Как пользоваться</button>
   </div></header>
   <main class="wrap">
@@ -74,6 +75,27 @@
       <pre id="log" tabindex="0"></pre>
     </section>
   </main>
+  <dialog id="calibration" aria-labelledby="calTitle">
+    <div class="flex heading"><h2 id="calTitle">Калибровка голоса</h2><button class="icon" id="calClose" title="Закрыть калибровку"><i data-lucide="x"></i></button></div>
+    <p id="calIntro">Протяните «а» сначала повыше, затем пониже. Выберите удобную высоту и удерживайте её по 2 секунды.</p>
+    <div class="calLevels"><div>Выше<strong id="calHigh"></strong></div><div>Ниже<strong id="calLow"></strong></div></div>
+    <div id="calLive" hidden>
+      <div class="flex"><strong id="calStep" aria-live="polite"></strong><b id="calHz"></b></div>
+      <canvas id="calGraph" aria-label="Высота голоса за последние три секунды"></canvas>
+      <progress id="calProgress" max="2" value="0"></progress>
+    </div>
+    <p id="calStatus" role="status"></p>
+    <div class="flex calActions">
+      <button id="calStart" class="primary">Начать калибровку</button>
+      <button id="calSkip">Пропустить</button>
+    </div>
+    <div class="flex calActions" id="calFiles">
+      <button id="calSave"><i data-lucide="download"></i>Скачать JSON</button>
+      <button id="calLoad"><i data-lucide="upload"></i>Загрузить JSON</button>
+      <input type="file" id="calFile" accept=".json,application/json" hidden>
+      <button id="calReset">Сбросить</button>
+    </div>
+  </dialog>
   <dialog id="guide">
     <div class="flex heading"><h2>Как пользоваться</h2><button class="icon" id="close" title="Закрыть"><i data-lucide="x"></i></button></div>
     <p>При открытии звучание можно проверить на <b>синтетическом демо</b> из четырёх гласных. Это пример работы графика, а не образец речи носителя.</p>
@@ -81,6 +103,7 @@
     <p>Введите фразу или откройте TXT через «Примеры». Подойдут иероглифы или пиньинь с тонами, например <b>你好</b>, <b>nǐ hǎo</b> или <b>ni3 hao3</b>. Нейтральный тон обозначьте 5 или 0. Для 谢谢 подойдут xièxie и xie4xie5. Для многозначных иероглифов проверьте чтение в поле и при необходимости укажите пиньинь.</p>
     <p>В паре третьих тонов первый заменяется на второй. Запятая разделяет группы. Для иероглифов словарь также учитывает изменения 一 и 不. В пиньине указывайте их произносимый тон.</p>
     <h3>2. Запишите голос</h3>
+    <p>При первой записи можно измерить диапазон голоса. Удерживайте «а» две секунды повыше и две пониже. Фиолетовая линия на графике записи обозначает верхнюю границу, зелёная — нижнюю. Профиль хранится в браузере. В меню «Калибровка» его можно перенести через JSON.</p>
     <p>В медленном режиме делайте паузы между слогами. В быстром говорите связно, границы будут приблизительными. Запишите до 60 секунд или откройте аудиофайл до 32 МБ. Звук обрабатывается в этом окне, после перезагрузки запись исчезнет.</p>
     <h3>3. Проверьте контур</h3>
     <p>Линия показывает основную частоту (Гц), волна под ней — амплитуду. Пробелы в линии означают, что устойчивой частоты нет. Нажмите на график для воспроизведения с нужного места или выберите отдельный слог. В длинной записи выбранный участок откроется крупнее.</p>

@@ -1,3 +1,4 @@
+import type { Register } from './register'
 import type { Clip } from './audio'
 import type { Segment } from './analysis'
 export const colors = ['#858ca5', '#7251f3', '#0bb397', '#f39824', '#f45270', '#287cc2']
@@ -34,7 +35,7 @@ export function chart(box: HTMLElement) {
     cursor.hidden = t === undefined || t < start || t > end
     if (t !== undefined) cursor.style.left = x(t) + 'px'
   }
-  function draw(c: Clip, parts: Segment[], live = false, focus?: Segment) {
+  function draw(c: Clip, parts: Segment[], live = false, focus?: Segment, profile?: Register) {
     current = c
     const w = box.clientWidth,
       h = box.clientHeight,
@@ -54,8 +55,8 @@ export function chart(box: HTMLElement) {
     }
     const visible = focus ? [focus] : parts.filter((s) => s.end >= start)
     const points = visible.flatMap((s) => s.points).filter((p) => p.t >= start)
-    const low = points.length ? Math.min(...points.map((p) => p.hz)) : 100
-    const high = points.length ? Math.max(...points.map((p) => p.hz)) : 250
+    const low = Math.min(profile?.low ?? 500, points.length ? Math.min(...points.map((p) => p.hz)) : 100)
+    const high = Math.max(profile?.high ?? 65, points.length ? Math.max(...points.map((p) => p.hz)) : 250)
     const step = [20, 25, 40, 50, 75, 100, 150, 200].find((v) => v * 3 >= high - low + 16)!
     const min = Math.max(0, Math.floor((low + high - 3 * step) / 2 / 10) * 10)
     const max = min + 3 * step
@@ -86,6 +87,12 @@ export function chart(box: HTMLElement) {
       ctx.setLineDash([])
     }
     ctx.textAlign = 'center'
+    if (profile) {
+      ctx.setLineDash([6, 4])
+      line(left, y(profile.high), left + width, y(profile.high), '#9480ed', 1.5)
+      line(left, y(profile.low), left + width, y(profile.low), '#36ac9c', 1.5)
+      ctx.setLineDash([])
+    }
     const waveMid = (bottom + h - 18) / 2
     const tick = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 15].find(
       (d) => (end - start) / d <= (small ? 5 : 9),

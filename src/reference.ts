@@ -141,7 +141,18 @@ export function parse(text: string): Target[] {
 // Repeat only complete phrases with an audible pause between attempts.
 export function align(parts: Segment[], targets: Target[]): Target[] {
   const size = targets.length
-  if (!size || parts.length % size) return []
+  if (!size || parts.length < size) return []
+  // A complete first phrase followed by isolated practice syllables.
+  if (
+    size > 1 &&
+    parts.length > size &&
+    parts.slice(1).every((s, i) => {
+      const gap = s.start - parts[i].end
+      return i + 1 < size ? gap < 0.6 : gap >= 0.6
+    })
+  )
+    return targets
+  if (parts.length % size) return []
   if (parts.length === size) return targets
   for (let i = 1; i < parts.length; i++) {
     const gap = parts[i].start - parts[i - 1].end
@@ -153,6 +164,7 @@ export function align(parts: Segment[], targets: Target[]): Target[] {
 export type Verdict = { kind: 'match' | 'miss' | 'info'; message: string }
 export function compare(s: Segment, target?: Target): Verdict {
   if (!s.tone) return { kind: 'info', message: s.reason + '. Попробуйте произнести слог отдельно.' }
+  if (s.first !== null && s.shortThird) return { kind: 'info', message: s.reason + '.' }
   if (s.interrupted || (s.tone === 5 && s.reason)) return { kind: 'info', message: s.reason + '.' }
   if (s.reason && (!target || target.tone === s.tone)) return { kind: 'info', message: s.reason + '.' }
   if (!target) return { kind: 'info', message: 'Без сверки. ' + description(s.tone) }

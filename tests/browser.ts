@@ -97,6 +97,7 @@ try {
   await noError()
   for (let i = 0; i < 2; i++) {
     await page.click('#record')
+    if (i === 0) await page.click('#calSkip')
     await page.waitForFunction(
       () =>
         document.querySelector('#source')?.textContent === 'Идёт запись' ||

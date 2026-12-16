@@ -423,7 +423,7 @@ h2 {
   cursor: crosshair;
   margin: 14px 0 16px;
 }
-canvas {
+#plot canvas {
   width: 100%;
   height: 100%;
   position: absolute;
@@ -907,3 +907,26 @@ details {
   font-size: 13px;
 }
 summary { cursor: pointer }
+
+#calibrate { color: var(--accent); font-size: 13px; }
+#calibration { width: 520px; }
+#calClose, #calHz { margin-left: auto; }
+.calLevels { display: flex; gap: 12px; margin: 18px 0; }
+.calLevels div { flex: 1; background: #f3f2ff; border-radius: 12px; padding: 14px; color: #5944c9; font-size: 13px; }
+.calLevels div + div { background: #e6f8f4; color: #087968; }
+.calLevels strong { display: block; font-size: 21px; margin-top: 5px; }
+#calGraph { width: 100%; height: 154px; display: block; margin-top: 12px; }
+#calProgress { width: 100%; height: 10px; accent-color: var(--accent); }
+#calStatus { font-size: 14px; min-height: 23px; }
+.calActions { flex-wrap: wrap; gap: 6px; }
+#calFiles { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+#calFiles button { padding: 8px; font-size: 13px; }
+@media (max-width: 760px) {
+  header .local { display: none; }
+  #calibrate { margin-left: auto; }
+  #calibration { padding: 18px; }
+}
+@media (max-width: 370px) {
+  #calibrate { padding: 6px; }
+  #calibrate svg { display: none; }
+}

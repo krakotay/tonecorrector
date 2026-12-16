@@ -1,3 +1,4 @@
+import { applyRegister, hold, readRegister, separation } from '../src/register'
 import { describe, expect, test } from 'bun:test'
 import { analyze, Tracker, segments } from '../src/analysis'
 import { align, parse, compare } from '../src/reference'
@@ -140,7 +141,7 @@ describe('Сверка', () => {
     expect(segments(frames.slice(0, 36), 'slow')).toHaveLength(1)
     const repeats = [...parts, ...parts.map((s) => ({ ...s, start: s.start + 2, end: s.end + 2 }))]
     expect(align(repeats, targets)).toEqual([...targets, ...targets])
-    expect(align(repeats.slice(0, 3), targets)).toEqual([])
+    expect(align(repeats.slice(0, 3), targets)).toEqual(targets)
     for (let i = 36; i < 42; i++) {
       frames[i].hz = 125 - (i - 36) * 3
       frames[i].quality = 0.95
@@ -171,5 +172,38 @@ describe('Сверка', () => {
     expect(logs.every((v) => v.includes('tones=1 2 3 4'))).toBeTrue()
     expect(new Set(logs.map((v) => v.split('F0 Hz')[1])).size).toBe(1)
     expect(JSON.stringify(s)).toBe(raw)
+  })
+})
+
+describe('Калибровка', () => {
+  test('Две секунды ровной высоты, пропуски и разница регистров', () => {
+    const frames = Array.from({ length: 200 }, (_, i) => ({
+      hz: 180 + (i % 3),
+      t: i / 100,
+      quality: 1,
+      rms: 0.1,
+    }))
+    expect(hold(frames.slice(1)).complete).toBeFalse()
+    expect(hold(frames).hz).toBe(181)
+    expect(hold(frames).complete).toBeTrue()
+    expect(hold(frames, 181 / separation).complete).toBeFalse()
+    expect(hold(frames.map((f, i) => (i > 50 && i < 70 ? { ...f, hz: null } : f))).complete).toBeFalse()
+    expect(hold(frames.map((f, i) => ({ ...f, hz: 120 + i }))).complete).toBeFalse()
+    for (const text of ['{}', '{"version":1,"low":170,"high":180}', '{"version":1,"low":80,"high":501}'])
+      expect(() => readRegister(text)).toThrow()
+  })
+  test('Низкий участок перед более высоким слогом зависит от регистра', () => {
+    const pcm = new Float32Array(48000)
+    pcm.set(synth(48000, () => 110, 0.3))
+    pcm.set(
+      synth(48000, () => 170, 0.3),
+      24000,
+    )
+    const { parts } = analyze(pcm, 48000, 'slow')
+    applyRegister(parts, { version: 1, low: 75, high: 150 })
+    expect(parts[0].tone).toBe(1)
+    applyRegister(parts, readRegister('{"version":1,"low":100,"high":200}'))
+    expect(parts[0].tone).toBe(3)
+    expect(compare(parts[0], parse('hen3')[0]).kind).toBe('info')
   })
 })

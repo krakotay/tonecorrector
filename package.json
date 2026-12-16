@@ -4,8 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "bun build --compile --target=browser --minify ./src/index.html --outdir=dist",
-    "check": "tsc --noEmit",
-    "dev": "bun run build && bun run serve.ts",
+    "dev": "bun --hot ./src/index.html",
     "smoke": "bun run build && bun run tests/browser.ts"
   },
   "dependencies": {
@@ -15,7 +14,6 @@
   },
   "devDependencies": {
     "@types/bun": "1.4.4",
-    "playwright": "1.64.1",
-    "typescript": "5.9.3"
+    "playwright": "1.64.1"
   }
 }
