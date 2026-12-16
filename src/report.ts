@@ -53,6 +53,10 @@ export function report(
         )
         .join(' '),
   ]
+  if (c.zeroRuns?.length)
+    lines.push('PCM zeros (s/samples) ' + c.zeroRuns.map(g => g.start.toFixed(4) + '/' + g.samples).join(' '))
+  const recovered = frames.filter(f => f.recovered).length
+  if (recovered) lines.push('F0 from autocorrelation: ' + recovered)
   if (issue) lines.push('! ' + issue)
   const aligned = align(parts, targets)
   parts.forEach((s, i) => {

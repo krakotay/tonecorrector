@@ -67,3 +67,37 @@ export class Pyin {
     }
   }
 }
+
+// A speaker or phone can suppress the fundamental while preserving the
+// spacing of higher harmonics. Measure their period in the original audio.
+export function harmonicPeak(pcm: Float32Array, center: number, rate: number) {
+  const step = Math.max(1, Math.floor(rate / 12000))
+  const shift = Math.round(rate * 0.004)
+  const half = Math.round(rate * 0.01)
+  let best: {hz: number; quality: number} | undefined
+  for (const offset of [-shift, 0, shift]) {
+    const peak = correlate(pcm, center + offset, rate, step, half)
+    if (peak && (!best || peak.quality > best.quality)) best = peak
+  }
+  return best
+}
+
+function correlate(pcm: Float32Array, center: number, rate: number, step: number, half: number) {
+  let best = 0, hz = 0
+  for (let lag = Math.ceil(rate / (500 * step)) * step; lag <= rate / 65; lag += step) {
+    const start = center - Math.floor(lag / 2) - half
+    let xy = 0, xx = 0, yy = 0
+    for (let i = start; i < start + 2 * half; i += step) {
+      const x = pcm[i], y = pcm[i + lag]
+      xy += x * y
+      xx += x * x
+      yy += y * y
+    }
+    const r = xy / Math.sqrt(xx * yy)
+    if (r > best) {
+      best = r
+      hz = rate / lag
+    }
+  }
+  return best >= 0.45 ? { hz, quality: best } : undefined
+}

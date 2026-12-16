@@ -1,4 +1,4 @@
-import { Pyin } from './pyin'
+import { Pyin, harmonicPeak } from './pyin'
 export type Detector = 'pYIN' | 'YIN' | 'FCPE'
 import { LocalizedError } from './i18n'
 
@@ -10,7 +10,7 @@ type SegmentReason =
   | 'possibleShortThird' | 'flatLow'
 
 export type Tone = 1 | 2 | 3 | 4 | 5
-export type Frame = { t: number; hz: number | null; rms: number; level?: number; quality: number }
+export type Frame = { t: number; hz: number | null; rms: number; level?: number; recovered?: boolean; quality: number }
 export type Voice = Frame & { hz: number }
 type Pitched = {
   start: number
@@ -84,6 +84,8 @@ export class Tracker {
   private readonly diff: Float32Array
   readonly frames: Frame[] = []
   private readonly pyin?: Pyin
+  private envelope = 0.035
+  private readonly peaks = new Map<number, ReturnType<typeof harmonicPeak>>()
   constructor(readonly sampleRate: number, readonly detector: Detector = 'pYIN') {
     if (detector === 'pYIN') this.pyin = new Pyin()
     if (sampleRate < 8000 || sampleRate > 192000) throw new LocalizedError('unsupportedRate')
@@ -122,7 +124,10 @@ export class Tracker {
       let energy = 0
       for (let i = center - half; i < center + half; i++) energy += pcm[i] ** 2
       const level = Math.sqrt(energy / (2 * half))
-      let pitch = this.detector !== 'FCPE' && rms >= 0.002 ? this.pitch() : null
+      // Scale only the detection gates. Leave the PCM and measured levels untouched.
+      this.envelope = Math.max(level, this.envelope * 0.999)
+      const scale = this.pyin ? Math.min(4, Math.max(0.35, this.envelope / 0.09)) : 1
+      let pitch = this.detector !== 'FCPE' && rms >= 0.002 * scale ? this.pitch() : null
       const previous = this.frames.at(-1)?.hz
       const earlier = this.frames.at(-2)?.hz
       if (this.detector === 'YIN' && !pitch && previous && earlier && previous < earlier && rms >= 0.002) {
@@ -132,9 +137,37 @@ export class Tracker {
         if (short && short.hz < previous && st(previous, short.hz) < 3) pitch = short
       }
       this.frames.push({ t, rms, level, hz: pitch ? pitch.hz : null, quality: pitch ? pitch.quality : 0 })
-      this.pyin?.update(this.frames, rms >= 0.002 && level >= 0.005 ? this.diff : null, this.rate)
+      this.pyin?.update(this.frames, rms >= 0.002 * scale && level >= 0.005 * scale ? this.diff : null, this.rate)
+      if (this.pyin) this.recover(pcm, this.frames.length - 9)
       this.cursor = Math.round(this.frames.length * hop * sampleRate)
     }
+  }
+  // Only inspect frames that have left the Viterbi lookahead. Require a
+  // nearby pYIN anchor and several consistent period estimates.
+  private recover(pcm: Float32Array, i: number) {
+    const f = this.frames[i]
+    if (!f || f.hz || level(f) < Math.max(0.002, 0.05 * this.envelope) || this.frames.slice(i + 1, i + 7).some(p => p.hz)) return
+    const anchor = this.frames.slice(Math.max(0, i - 16), i).reverse()
+      .find(p => !p.recovered && p.hz && p.quality >= 0.75)
+    if (!anchor?.hz) return
+    const peak = (k: number) => {
+      const frame = this.frames[k]
+      if (!frame || level(frame) < 0.002) return
+      if (!this.peaks.has(k))
+        this.peaks.set(k, harmonicPeak(pcm, Math.floor(frame.t * this.sampleRate), this.sampleRate))
+      return this.peaks.get(k)
+    }
+    const candidate = peak(i)
+    if (!candidate || Math.abs(st(candidate.hz, anchor.hz)) > 9) return
+    let support = 0, adjacent = false
+    for (let j = i - 4; j <= i + 4; j++) {
+      const other = peak(j)
+      if (other && Math.abs(st(candidate.hz, other.hz)) < 1.5) {
+        support++
+        if (Math.abs(j - i) === 1) adjacent = true
+      }
+    }
+    if (adjacent && support >= 4) Object.assign(f, candidate, { recovered: true })
   }
   private pitch(n = this.window.length - this.lag - 1) {
     const { window: w, lag, diff: d, rate } = this
@@ -275,7 +308,7 @@ export function segments(frames: Frame[], mode: Mode): Segment[] {
     const f = frames[i]
     if (f.hz === null) continue
     // Reject weak echoes and residual pitch in the aspiration between vowels.
-    if (f.quality < 0.95) {
+    if (!f.recovered && f.quality < 0.95) {
       let localPeak = 0
       for (let j = Math.max(0, i - 12); j <= Math.min(frames.length - 1, i + 12); j++)
         localPeak = Math.max(localPeak, level(frames[j]))
@@ -317,13 +350,13 @@ export function segments(frames: Frame[], mode: Mode): Segment[] {
         s.start - prev.end > 0.08 && s.start - prev.end <= 0.16 && s.end - prev.start < 0.85) {
       const gap = frames.slice(Math.round((prev.end - frames[0].t) / hop) + 1,
         Math.round((s.start - frames[0].t) / hop))
-      const floor = 0.25 * Math.min(quantile(prev.points.map(level), 0.5), quantile(s.points.map(level), 0.5))
+      const floor = 0.12 * Math.min(quantile(prev.points.map(level), 0.5), quantile(s.points.map(level), 0.5))
       const recovery = st(s.last, prev.last)
-      const dip = prev.delta < -2 && recovery > 1 && recovery < 5 && s.delta > -1
+      const dip = prev.delta < -2 && recovery > 0.8 && recovery < 5 && s.delta > -1
       const edge = prev.points.at(-1)!.hz
       const drop = st(edge, s.first)
       const fall = s.points.length >= 4 && drop > 2 && drop < 9 && s.delta < 1 &&
-        st(prev.top, edge) > 1 && edge < prev.points.at(-3)!.hz && st(prev.top, prev.first) < 2
+        st(prev.top, edge) > 0.75 && edge < prev.points.at(-3)!.hz && st(prev.top, prev.first) < 2
       if ((dip || fall) && gap.length && gap.every(f => level(f) >= floor)) {
         const merged = classify([...prev.points, ...s.points], mode)
         result[result.length - 1] = { ...merged, tone: dip ? 3 : 4, interrupted: true, reason: 'pitchGap' }

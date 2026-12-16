@@ -221,6 +221,13 @@ function readPhrase() {
   )
 }
 function warning() {
+  const gap = current.zeroRuns?.[0]
+  return [
+    gap && t('digitalSilence', gap.start.toFixed(3), Math.round(gap.samples * 1000 / current.rate)),
+    analysisWarning(),
+  ].filter(Boolean).join(' ')
+}
+function analysisWarning() {
   if (!parts.length) return t('noVoiced')
   const aligned = align(parts, targets)
   if (aligned.length && aligned.length < parts.length)

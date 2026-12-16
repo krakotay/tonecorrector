@@ -79,6 +79,7 @@ const messages = {
   syllableCount: ['{0} syllable', '{0} 个音节', '{0} слог'],
   syllableCountFew: ['{0} syllables', '{0} 个音节', '{0} слога'],
   syllableCountMany: ['{0} syllables', '{0} 个音节', '{0} слогов'],
+  digitalSilence: ['Digital silence at {0} s ({1} ms). Possible audio dropout.', '在 {0} 秒处检测到数字静音（{1} 毫秒），音频可能中断。', 'Цифровая тишина на {0} с ({1} мс). Возможен пропуск звука.'],
   micGap: ['Microphone input was interrupted. Please record again.', '麦克风输入中断，请重新录音。', 'Обнаружен разрыв в потоке микрофона. Повторите запись.'],
   listening: ['Listening to the microphone…', '正在接收麦克风音频…', 'Слушаю микрофон…'],
   preliminary: ['Live tones may change as you speak.', '实时声调结果可能随录音更新。', 'Предварительные тоны уточняются по мере записи.'],

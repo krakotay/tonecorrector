@@ -223,3 +223,32 @@ test('Потеря F0 внутри гласной и настоящая пауз
     expect(segments(frames, 'slow')).toHaveLength(2)
   }
 })
+
+test('Цифровая тишина внутри записи сохраняется с точным числом отсчётов', () => {
+  const pcm = new Float32Array(48000)
+  pcm.set(synth(48000, () => 180), 4800)
+  pcm.fill(0, 16000, 16960)
+  const c = clip(pcm, 48000, 'mic')
+  expect(c.zeroRuns).toEqual([{ start: 16000 / 48000, samples: 960 }])
+  expect(report(c, 'slow', [], '', [], '')).toContain('0.3333/960')
+  expect(c.pcm.subarray(16000, 16960).every(v => v === 0)).toBe(true)
+  expect(clip(new Float32Array(48000), 48000, 'mic').zeroRuns).toEqual([])
+})
+
+test('pYIN измеряет остаточные гармоники после ослабления основного тона', () => {
+  const rate = 48000
+  const pcm = Float32Array.from({ length: rate }, (_, i) => {
+    const phase = 2 * Math.PI * 100 * i / rate
+    if (i < rate * 0.3) return 0.16 * Math.sin(phase)
+    if (i < rate * 0.44) return 0.012 * (Math.sin(10 * phase) + Math.sin(11 * phase))
+    return 0
+  })
+  const { frames } = analyze(pcm, rate, 'slow')
+  const recovered = frames.filter(f => f.recovered)
+  expect(recovered.length).toBeGreaterThan(4)
+  for (const f of recovered) expect(Math.abs(f.hz! - 100)).toBeLessThan(2)
+  expect(frames.filter(f => f.t > 0.5).every(f => !f.hz)).toBe(true)
+  const stream = new Tracker(rate)
+  for (let i = 4800; i <= pcm.length; i += 4800) stream.update(pcm, i)
+  expect(stream.frames).toEqual(frames)
+})

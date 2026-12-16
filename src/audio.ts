@@ -8,12 +8,27 @@ export type Clip = {
   source: 'demo' | 'mic' | 'file'
   tracker: Tracker
   date: string
+  zeroRuns?: { start: number; samples: number }[]
+}
+// Frame counters cannot detect a device or browser supplying zeros on time.
+// Ignore leading/trailing padding and sustained pauses. Preserve the raw PCM.
+export function digitalSilence(pcm: Float32Array, rate: number) {
+  const runs = []
+  let start = 0
+  for (let i = 0; i < pcm.length; i++) {
+    if (pcm[i] === 0) continue
+    const samples = i - start
+    if (start > 0 && samples >= rate * 0.01 && samples <= rate * 0.2)
+      runs.push({ start: start / rate, samples })
+    start = i + 1
+  }
+  return runs
 }
 export function clip(pcm: Float32Array, rate: number, source: Clip['source'], detector: Detector = 'pYIN'): Clip {
   if (!pcm.length || pcm.length > rate * limit) throw new LocalizedError('invalidDuration', [limit])
   const tracker = new Tracker(rate, detector)
   tracker.update(pcm, pcm.length)
-  return { pcm, rate, source, tracker, date: new Date().toISOString() }
+  return { pcm, rate, source, tracker, zeroRuns: digitalSilence(pcm, rate), date: new Date().toISOString() }
 }
 let registered = false
 let context: AudioContext | undefined
