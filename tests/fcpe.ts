@@ -17,9 +17,15 @@ const server = Bun.serve({
     return new Response(Bun.file('dist/' + (path.slice('/tonecorrector/'.length) || 'index.html')))
   },
 })
-const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome' })
+const mic = resolve('.test-output/live.wav')
+await Bun.write(mic, wav(demo()))
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome',
+  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
+    '--use-file-for-fake-audio-capture=' + mic],
+})
 try {
-  const page = await browser.newPage()
+  const page = await browser.newPage({ locale: 'en-US' })
   page.on('console', msg => console.log(msg.text()))
   page.on('pageerror', console.error)
   page.on('request', r => assert.equal(new URL(r.url()).origin, server.url.origin))
@@ -54,6 +60,25 @@ try {
     }
     await page.reload()
     await check('pYIN')
+  }
+  for (const name of ['pYIN', 'YIN', 'FCPE']) {
+    await page.reload()
+    await page.selectOption('#detector', name)
+    await check(name)
+    await page.click('#record')
+    if (await page.isVisible("#calSkip")) await page.click("#calSkip")
+    await page.waitForSelector('#record.live')
+    const start = Date.now()
+    const liveTone = (n: number) => page.locator('.row:disabled strong').filter({ hasText: 'Tone ' + n })
+    await liveTone(1).first().waitFor({ timeout: 3500 })
+    console.log(name, 'first tone during capture (ms)', Date.now() - start)
+    await liveTone(2).first().waitFor({ timeout: 3500 })
+    assert.equal(await page.locator('#record.live:enabled').count(), 1)
+    await page.click('#record')
+    await page.waitForSelector('#record:enabled:not(.live)')
+    assert.equal(await page.innerText('#error'), '')
+    assert.ok((await page.innerText('#log')).includes('mono  ' + name + ' '))
+    assert.match(await page.innerText('#log'), /tones=1 2/)
   }
 } finally {
   console.log(requests)

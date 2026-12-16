@@ -177,8 +177,6 @@ export function calibration(changed: () => void, record: () => void) {
           else idle(t('calTimeout'))
         },
         failed,
-        'pYIN',
-        true,
       )
       if (token !== generation) finish()
       else stop = finish

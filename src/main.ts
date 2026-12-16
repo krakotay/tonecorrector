@@ -270,7 +270,7 @@ function glyph(part: Segment) {
 function renderRows() {
   const scroll = results.scrollTop
   results.replaceChildren()
-  detail.textContent = t('selectSyllable')
+  detail.textContent = live ? t('preliminary') : t('selectSyllable')
   message(el('notice'), live ? '' : warning())
   const aligned = live ? [] : align(parts, targets)
   const n = parts.length
@@ -449,6 +449,26 @@ rec.onclick = async () => {
   busy = true
   state()
   const beforeRecording = current
+  let processed = 0
+  let predicting = false
+  let previewFailed = false
+  function preview(c: Clip) {
+    current = c
+    render()
+    if (detector !== 'FCPE' || predicting || previewFailed || busy) return
+    const end = c.tracker.frames.length
+    if (end - processed < 20) return
+    // Revisit the trailing 150 ms with fresh right context. If inference
+    // lags behind, the next request includes every still-unprocessed frame.
+    predicting = true
+    void infer(c, Math.max(0, processed - 15)).then(() => {
+      processed = end
+      if (live && current.tracker === c.tracker) render()
+    }).catch(() => {
+      previewFailed = true
+      if (live && current.tracker === c.tracker) message(error, t('previewFailed'))
+    }).finally(() => { predicting = false })
+  }
   const failed = (e: unknown) => {
     current = beforeRecording
     busy = live = false
@@ -459,10 +479,7 @@ rec.onclick = async () => {
   }
   try {
     stopMic = await capture(
-      (c) => {
-        current = c
-        render()
-      },
+      preview,
       (c) => void finishClip(c),
       failed,
       detector,

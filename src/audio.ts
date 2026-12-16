@@ -40,7 +40,6 @@ export async function capture(
   complete: (c: Clip) => void,
   fail: (e: unknown) => void,
   detector: Detector = 'pYIN',
-  calibration = false,
 ) {
   const localDocument = location.protocol === 'content:' || location.protocol === 'file:'
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)
@@ -139,14 +138,14 @@ export async function capture(
           if (data.elapsed !== data.length || data.length > data.pcm.length || data.length < length)
             throw new LocalizedError('micGap')
           const recording = data.pcm.slice(0, data.length)
-          if (!calibration) tracker.update(recording, recording.length)
-          complete({ pcm: recording, tracker, rate, date, source: 'mic' })
+          // Recompute from the authoritative buffer, independently of preview delivery.
+          complete({ ...clip(recording, rate, 'mic', detector), date })
           return
         }
         if (!stopping) watchdog()
         pcm.set(data.pcm, data.offset)
         length = data.offset + data.pcm.length
-        if (calibration) tracker.update(pcm, length)
+        tracker.update(pcm, length)
         update({ pcm: pcm.subarray(0, length), tracker, rate, date, source: 'mic' })
       } catch (e) {
         close()
