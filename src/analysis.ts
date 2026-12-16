@@ -1,7 +1,7 @@
 // The acoustic path has no text input or dictionary dependencies.
 export type Mode = 'slow' | 'fast'
 export type Tone = 1 | 2 | 3 | 4
-export type Frame = { t: number; hz: number | null; rms: number; quality: number }
+export type Frame = { t: number; hz: number | null; rms: number; level?: number; quality: number }
 export type Voice = Frame & { hz: number }
 export type Segment = {
   start: number
@@ -49,8 +49,8 @@ function section(rate: number, cutoff: number, high = false) {
   }
 }
 
-// YIN difference function and cumulative mean normalization. Only accept the
-// first minimum below threshold. No global-minimum guess on unvoiced frames.
+// YIN difference function and cumulative mean normalization. Check the double
+// period when a strong harmonic gives a shallow first minimum.
 export class Tracker {
   private cursor = 0
   private count = 0
@@ -92,17 +92,32 @@ export class Tracker {
       }
       const rms = Math.sqrt(sum / w.length)
       const t = (this.cursor + width / 2) / sampleRate
-      const pitch = rms >= 0.002 ? this.pitch() : null
-      this.frames.push({ t, rms, hz: pitch ? pitch.hz : null, quality: pitch ? pitch.quality : 0 })
+      // Full-band energy retains vowel onsets even when F0 weakens.
+      const half = Math.round(sampleRate * hop)
+      const center = this.cursor + Math.floor(width / 2)
+      let energy = 0
+      for (let i = center - half; i < center + half; i++) energy += pcm[i] ** 2
+      const level = Math.sqrt(energy / (2 * half))
+      let pitch = rms >= 0.002 ? this.pitch() : null
+      const previous = this.frames.at(-1)?.hz
+      const earlier = this.frames.at(-2)?.hz
+      if (!pitch && previous && earlier && previous < earlier && rms >= 0.002) {
+        // A rapid fall can lose periodicity over 21 ms. Require continuity
+        // with the measured descent before accepting a shorter window.
+        const short = this.pitch(Math.round(this.rate * 0.012))
+        if (short && short.hz < previous && st(previous, short.hz) < 3) pitch = short
+      }
+      this.frames.push({ t, rms, level, hz: pitch ? pitch.hz : null, quality: pitch ? pitch.quality : 0 })
       this.cursor = Math.round(this.frames.length * hop * sampleRate)
     }
   }
-  private pitch() {
+  private pitch(n = this.window.length - this.lag - 1) {
     const { window: w, lag, diff: d, rate } = this
-    const n = w.length - lag - 1
+    let first: { hz: number; quality: number } | null = null
     let total = 0
     d[0] = 1
     for (let i = 1; i <= lag + 1; i++) {
+      if (first && i > (2.15 * rate) / first.hz + 1) break
       let sum = 0
       for (let j = 0; j < n; j++) {
         const a = w[j] - w[j + i]
@@ -114,10 +129,16 @@ export class Tracker {
       if (k < 2 || d[k] >= 0.26 || d[k] > d[k - 1] || d[k] >= d[i]) continue
       const shift = (0.5 * (d[k - 1] - d[i])) / (d[k - 1] + d[i] - 2 * d[k])
       const hz = rate / (k + shift)
-      if (hz < 65 || hz > 500) return null
-      return { hz, quality: 1 - d[k] }
+      if (hz < 65 || hz > 500) return first
+      const candidate = { hz, quality: 1 - d[k] }
+      if (!first) {
+        if (hz < 130 || candidate.quality > 0.94) return candidate
+        first = candidate
+      } else if (Math.abs(st(first.hz, hz) - 12) < 1 && candidate.quality > first.quality + 0.06) {
+        return candidate
+      }
     }
-    return null
+    return first
   }
 }
 
@@ -139,9 +160,18 @@ export function classify(points: Voice[], mode: Mode): Segment {
   const start = points[0].t,
     end = points[n - 1].t
   const interrupted = points.some((p, i) => i > 0 && p.t - points[i - 1].t > 0.08)
-  const peakAt = hz.indexOf(Math.max(...hz)) / (n - 1)
+  const crest = hz.indexOf(Math.max(...hz))
+  const peakAt = crest / (n - 1)
   const tail = hz.slice(Math.floor(0.4 * n))
   const plateau = st(quantile(tail, 0.9), quantile(tail, 0.1))
+  // A voiced consonant may rise into the vowel. Measure the fall from
+  // a sustained crest near the loud part, before averaging the endpoints.
+  const fall = st(top, hz[n - 1])
+  const fallingVowel =
+    crest >= 2 && crest <= n - 5 &&
+    level(points[crest]) >= 0.45 * Math.max(...points.map(level)) &&
+    fall > 2.4 && st(top, hz[n - 3]) > 0.9 &&
+    hz.slice(-4).every((v, i) => v <= hz[n - 5 + i] * 1.01)
   let reason = '',
     tone: Tone | null = null
   if (n < settings[mode].min) reason = 'Слишком мало кадров с голосом'
@@ -150,8 +180,7 @@ export function classify(points: Voice[], mode: Mode): Segment {
     reason = 'Скачок частоты, возможна ошибка октавы'
   else if ((n * hop) / (end - start + hop) < (interrupted ? 0.52 : 0.7)) reason = 'Много разрывов голоса'
   else if (pos > 0.15 && pos < 0.85 && st(first, bottom) > 1.65 && st(last, bottom) > 1.65) tone = 3
-  // A voiced initial can glide into a sustained vowel. A late steep fall
-  // is different from a flat vowel, even if the endpoints coincide.
+  else if (fallingVowel) tone = 4
   else if (peakAt > 0.18 && peakAt < 0.8 && st(top, last) > 4 && st(top, quantile(hz.slice(-side), 0.25)) > 5)
     tone = 4
   else if (
@@ -163,18 +192,40 @@ export function classify(points: Voice[], mode: Mode): Segment {
   else if (delta < -1.8 && st(top, first) < 1.4 && st(last, bottom) < 1.65) tone = 4
   else reason = 'Форма неоднозначна'
   if (tone && interrupted) reason = 'В середине пропала частота. Граница слога и тон неуверенные'
+  else if (tone === 4 && fallingVowel && fall < 4)
+    reason = 'Короткий спад в конце. Четвёртый тон неуверенный'
   else if (tone === 1 && delta > 1.8) reason = 'Сначала подъём, затем ровный участок. Проверьте начало слога'
   else if (tone === 4 && st(top, first) > 2) reason = 'Перед спадом был подъём. Проверьте начало слога'
   return { start, end, points, interrupted, first, last, bottom, top, delta, quality, tone, reason }
 }
 
+const level = (p: Frame) => p.level ?? p.rms
+
+// A connected syllable can start without a pause. Look for an abrupt
+// increase in energy and pitch after a sustained, stable vowel.
+function newOnset(run: Voice[], i: number) {
+  const base = run[i - 1]
+  if (level(run[i]) < 1.15 * level(base)) return false
+  const before = run.slice(i - 15, i)
+  const after = run.slice(i, i + 6)
+  return (
+    Math.max(...after.map(level)) > 3 * Math.max(...before.map(level)) &&
+    st(after[5].hz, base.hz) > 3 &&
+    before.every((p) => Math.abs(st(p.hz, base.hz)) < 1.6)
+  )
+}
+
 // Short gaps may occur inside a creaky vowel. Keep missing frames missing.
-// Split contiguous speech only on a local energy valley or a pitch reset.
 function divide(run: Voice[], mode: Mode) {
-  const { side, valley } = settings[mode]
+  const { side, valley, min } = settings[mode]
   const cuts = [0]
-  for (let i = side; i < run.length - side; i++) {
-    if (i - cuts[cuts.length - 1] < side) continue
+  for (let i = min; i <= run.length - min; i++) {
+    const sinceCut = i - cuts[cuts.length - 1]
+    if (sinceCut >= 16 && newOnset(run, i)) {
+      cuts.push(i)
+      continue
+    }
+    if (sinceCut < side || run.length - i < side) continue
     const before = run.slice(i - side, i),
       after = run.slice(i, i + side)
     const v = run[i].rms
@@ -196,7 +247,17 @@ export function segments(frames: Frame[], mode: Mode): Segment[] {
   for (let i = 0; i < frames.length; i++) {
     const f = frames[i]
     if (f.hz === null) continue
-    if (i - previous > settings[mode].gap) runs.push([])
+    // Reject weak echoes and residual pitch in the aspiration between vowels.
+    if (f.quality < 0.95) {
+      let localPeak = 0
+      for (let j = Math.max(0, i - 12); j <= Math.min(frames.length - 1, i + 12); j++)
+        localPeak = Math.max(localPeak, level(frames[j]))
+      if (level(f) < localPeak * 0.16) continue
+    }
+    const prev = frames[previous]
+    const reset =
+      prev?.hz && i - previous > 1 && level(f) > 2 * level(prev) && Math.abs(st(f.hz, prev.hz)) > 3.5
+    if (reset || i - previous > settings[mode].gap) runs.push([])
     const a = frames[i - 1]?.hz,
       b = frames[i + 1]?.hz
     const hz = a && b ? quantile([a, f.hz, b], 0.5) : f.hz

@@ -39,6 +39,35 @@ describe('Акустика без подсказки', () => {
       else expect(Math.abs(frames[20].hz! - freq)).toBeLessThan(1)
     }
   })
+  test('Сильная вторая гармоника сохраняет основной тон, чистый высокий голос не понижается', () => {
+    for (const rate of [22050, 44100, 48000]) {
+      for (const fundamental of [0.2, 0]) {
+        const pcm = Float32Array.from({ length: rate / 3 }, (_, i) => {
+          const phase = (2 * Math.PI * 130 * i) / rate
+          return 0.3 * (fundamental * Math.sin(phase) + Math.sin(2 * phase))
+        })
+        const { frames } = analyze(pcm, rate, 'slow')
+        expect(frames[15].level).toBeGreaterThan(0)
+        expect(Math.round(frames[15].hz!)).toBe(fundamental ? 130 : 260)
+      }
+    }
+  })
+  test('Новый слог после ровного участка и короткий спад после подъёма', () => {
+    const riseFall = [120, 128, 134, 143, 147, 149, 151, 156, 156, 155, 153, 147, 139, 135]
+    const frames = [...Array<number>(22).fill(115), ...riseFall].map((hz, i) => ({
+      t: i / 100,
+      hz,
+      rms: 0.04,
+      level: i < 22 ? 0.06 : 0.25,
+      quality: 0.99,
+    }))
+    for (const mode of ['slow', 'fast'] as const) {
+      const parts = segments(frames, mode)
+      expect(parts.map((s) => s.tone)).toEqual([1, 4])
+      expect(compare(parts[1], parse('re4')[0]).kind).toBe('info')
+      expect(segments(frames.map((p) => ({ ...p, level: 0.06 })), mode)).toHaveLength(1)
+    }
+  })
   test('Поток совпадает с анализом целого файла', () => {
     const { pcm, rate } = demo(),
       tracker = new Tracker(rate)
