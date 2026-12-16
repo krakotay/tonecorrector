@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ToneLab — Тренажёр китайских тонов</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header><div class="wrap flex">
+    <div class="brand"><svg viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="12" fill="#6b50ee"/><path d="M8 17v5m5-10v14m6-19v24m6-18v11m5-8v4" stroke="white" stroke-width="3" stroke-linecap="round"/></svg>Tone<span>Lab</span></div>
+    <div class="local"><i></i>Локальный режим</div>
+    <button id="help"><i data-lucide="circle-help"></i>Как пользоваться</button>
+  </div></header>
+  <main class="wrap">
+    <div class="intro flex">
+      <h1>Тренажёр тонов</h1>
+      <div class="tabs" role="group" aria-label="Темп речи">
+        <button id="slow" aria-pressed="true" title="С паузами между слогами"><i data-lucide="turtle"></i>Медленная речь</button>
+        <button id="fast" aria-pressed="false" title="Для связной речи"><i data-lucide="rabbit"></i>Быстрая речь</button>
+      </div>
+    </div>
+    <section class="card reference">
+      <div class="flex phrase">
+        <label for="phrase"><i data-lucide="languages"></i>Фраза для сверки</label>
+        <div class="entry">
+          <input id="phrase" aria-label="Иероглифы или пиньинь для сверки" placeholder="Иероглифы или пиньинь · необязательно" autocomplete="off" spellcheck="false" value="妈 麻 马 骂">
+          <div id="preview"></div>
+        </div>
+        <button class="icon" id="clear" title="Убрать подсказку"><i data-lucide="x"></i></button>
+        <div class="examples">
+          <button id="examples" aria-expanded="false"><i data-lucide="book-open"></i>Примеры<i data-lucide="chevron-down"></i></button>
+          <div class="card" id="choices" hidden></div>
+          <input type="file" id="textFile" accept=".txt,text/plain" hidden>
+        </div>
+      </div>
+      <div id="hint" hidden></div>
+    </section>
+    <div role="alert" id="error" hidden></div>
+    <div class="studio">
+      <section class="card graph">
+        <div class="flex heading">
+          <h2><i data-lucide="audio-lines"></i>Контур голоса</h2>
+          <span id="source" class="badge"></span>
+          <button id="all" hidden>Вся запись</button>
+          <button id="expand" class="icon" title="Развернуть график"><i data-lucide="maximize-2"></i></button>
+        </div>
+        <div id="plot" role="img" aria-label="Частота голоса в герцах и амплитуда записи по времени">
+          <canvas></canvas><div id="cursor" hidden></div><div id="tip" hidden></div>
+        </div>
+        <div class="controls flex">
+          <button id="record" class="primary"><i data-lucide="mic"></i><span>Начать запись</span></button>
+          <button id="play" class="round" title="Прослушать запись"><i data-lucide="play"></i></button>
+          <span id="time">00:00 <span>/ 00:04</span></span>
+          <button id="upload" title="Загрузить аудиофайл"><i data-lucide="upload"></i><span>Загрузить</span></button>
+          <input id="file" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac,.webm" hidden>
+          <button id="save" class="icon" title="Скачать запись в WAV"><i data-lucide="download"></i></button>
+        </div>
+      </section>
+      <section class="card analysis">
+        <div class="flex heading"><h2><i data-lucide="scan-line"></i>Разбор тонов</h2><span id="count"></span></div>
+        <div id="notice" hidden></div>
+        <div id="results"></div>
+        <div class="footnote"><i data-lucide="headphones"></i><span id="detail" aria-live="polite">Нажмите на слог, чтобы прослушать</span></div>
+      </section>
+    </div>
+    <section class="card log">
+      <div class="flex heading">
+        <h2><i data-lucide="terminal"></i>Лог анализа</h2>
+        <button id="copy"><i data-lucide="copy"></i><span>Скопировать</span></button>
+        <button class="icon" id="fold" aria-expanded="true" title="Свернуть лог"><i data-lucide="chevron-up"></i></button>
+      </div>
+      <pre id="log" tabindex="0"></pre>
+    </section>
+  </main>
+  <dialog id="guide">
+    <div class="flex heading"><h2>Как пользоваться</h2><button class="icon" id="close" title="Закрыть"><i data-lucide="x"></i></button></div>
+    <p>При открытии звучание можно проверить на <b>синтетическом демо</b> из четырёх гласных. Это пример работы графика, а не образец речи носителя.</p>
+    <h3>1. Задайте цель или очистите поле</h3>
+    <p>Введите фразу или откройте TXT через «Примеры». Подойдут иероглифы или пиньинь с тонами, например <b>你好</b>, <b>nǐ hǎo</b> или <b>ni3 hao3</b>. Нейтральный тон обозначьте 5 или 0. Для многозначных иероглифов проверьте чтение в поле и при необходимости укажите пиньинь.</p>
+    <p>В паре третьих тонов первый заменяется на второй. Запятая разделяет группы. Для иероглифов словарь также учитывает изменения 一 и 不. В пиньине указывайте их произносимый тон.</p>
+    <h3>2. Запишите голос</h3>
+    <p>В медленном режиме делайте паузы между слогами. В быстром говорите связно, границы будут приблизительными. Запишите до 60 секунд или откройте аудиофайл до 32 МБ. Звук обрабатывается в этом окне, после перезагрузки запись исчезнет.</p>
+    <h3>3. Проверьте контур</h3>
+    <p>Линия показывает основную частоту (Гц), волна под ней — амплитуду. Пробелы в линии означают, что устойчивой частоты нет. Нажмите на график для воспроизведения с нужного места или выберите отдельный слог. В длинной записи выбранный участок откроется крупнее.</p>
+    <p>Номер тона — гипотеза по форме. Ровный контур сам по себе не доказывает высокий регистр. Сокращённый третий и нейтральный тоны неоднозначны. Программа не распознаёт слова. Сверка идёт по порядку и только при равном числе участков и слогов.</p>
+    <p>Лог содержит текст подсказки, частоты и результаты сверки. Для разбора можно скопировать его и отдельно сохранить WAV.</p>
+    <button class="primary" id="demo">Открыть демо заново</button>
+    <details><summary>Лицензии библиотек и шрифта</summary><pre id="licenses"></pre></details>
+  </dialog>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

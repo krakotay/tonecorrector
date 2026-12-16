@@ -1,0 +1,21 @@
+{
+  "name": "tonelab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build --compile --target=browser --minify ./src/index.html --outdir=dist",
+    "check": "tsc --noEmit",
+    "dev": "bun run build && bun run serve.ts",
+    "smoke": "bun run build && bun run tests/browser.ts"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.3.0",
+    "lucide": "0.468.0",
+    "pinyin-pro": "3.29.5"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "playwright": "1.64.1",
+    "typescript": "5.9.3"
+  }
+}

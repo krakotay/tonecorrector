@@ -1,0 +1,252 @@
+// The acoustic path has no text input or dictionary dependencies.
+export type Mode = 'slow' | 'fast'
+export type Tone = 1 | 2 | 3 | 4
+export type Frame = { t: number; hz: number | null; rms: number; quality: number }
+export type Voice = Frame & { hz: number }
+export type Segment = {
+  start: number
+  end: number
+  points: Voice[]
+  tone: Tone | null
+  reason: string
+  interrupted: boolean
+  first: number
+  last: number
+  bottom: number
+  top: number
+  delta: number
+  quality: number
+}
+export const hop = 0.01
+export const limit = 60
+export const settings = {
+  slow: { gap: 7, min: 11, side: 13, valley: 0.28 },
+  fast: { gap: 3, min: 6, side: 7, valley: 0.52 },
+}
+
+function quantile(values: number[], p: number) {
+  return values.slice().sort((a, b) => a - b)[Math.round((values.length - 1) * p)]
+}
+const st = (to: number, from: number) => 12 * Math.log2(to / from)
+
+// Second-order Butterworth section, applied continuously before decimation.
+// This attenuates rumble and vowel formants that can mask the pitch period.
+function section(rate: number, cutoff: number, high = false) {
+  const w = (2 * Math.PI * cutoff) / rate
+  const cos = Math.cos(w),
+    norm = 1 + Math.sin(w) / Math.SQRT2
+  const a1 = (-2 * cos) / norm,
+    a2 = (2 - norm) / norm
+  const b = (1 + (high ? cos : -cos)) / (2 * norm),
+    b1 = (high ? -2 : 2) * b
+  let z1 = 0,
+    z2 = 0
+  return (v: number) => {
+    const y = b * v + z1
+    z1 = b1 * v - a1 * y + z2
+    z2 = b * v - a2 * y
+    return y
+  }
+}
+
+// YIN difference function and cumulative mean normalization. Only accept the
+// first minimum below threshold. No global-minimum guess on unvoiced frames.
+export class Tracker {
+  private cursor = 0
+  private count = 0
+  private readonly filter: (v: number) => number
+  private readonly ring: Float32Array
+  private readonly lag: number
+  private readonly stride: number
+  private readonly rate: number
+  private readonly window: Float32Array
+  private readonly diff: Float32Array
+  readonly frames: Frame[] = []
+  constructor(readonly sampleRate: number) {
+    if (sampleRate < 8000 || sampleRate > 192000) throw Error('Поддерживается частота 8–192 кГц.')
+    this.stride = Math.max(1, Math.floor(sampleRate / 12000))
+    this.rate = sampleRate / this.stride
+    this.lag = Math.ceil(this.rate / 65)
+    this.window = new Float32Array(Math.round(this.rate * 0.021) + this.lag + 1)
+    const hp = section(sampleRate, 65, true),
+      lp1 = section(sampleRate, 320),
+      lp2 = section(sampleRate, 320)
+    this.filter = (v) => lp2(lp1(hp(v)))
+    this.ring = new Float32Array(this.window.length * this.stride)
+    this.diff = new Float32Array(this.lag + 2)
+  }
+  // Pass the same growing PCM buffer for live analysis and for finalization.
+  update(pcm: Float32Array, length: number) {
+    const { window: w, stride, sampleRate } = this
+    const width = w.length * stride
+    while (this.count < length) {
+      this.ring[this.count % width] = this.filter(pcm[this.count])
+      this.count++
+      if (this.count < this.cursor + width) continue
+      let sum = 0
+      for (let i = 0, j = this.cursor; i < w.length; i++) {
+        let v = 0
+        for (let k = 0; k < stride; k++) v += this.ring[j++ % width]
+        w[i] = v / stride
+        sum += w[i] * w[i]
+      }
+      const rms = Math.sqrt(sum / w.length)
+      const t = (this.cursor + width / 2) / sampleRate
+      const pitch = rms >= 0.002 ? this.pitch() : null
+      this.frames.push({ t, rms, hz: pitch ? pitch.hz : null, quality: pitch ? pitch.quality : 0 })
+      this.cursor = Math.round(this.frames.length * hop * sampleRate)
+    }
+  }
+  private pitch() {
+    const { window: w, lag, diff: d, rate } = this
+    const n = w.length - lag - 1
+    let total = 0
+    d[0] = 1
+    for (let i = 1; i <= lag + 1; i++) {
+      let sum = 0
+      for (let j = 0; j < n; j++) {
+        const a = w[j] - w[j + i]
+        sum += a * a
+      }
+      total += sum
+      d[i] = total > 0 ? (i * sum) / total : 1
+      const k = i - 1
+      if (k < 2 || d[k] >= 0.26 || d[k] > d[k - 1] || d[k] >= d[i]) continue
+      const shift = (0.5 * (d[k - 1] - d[i])) / (d[k - 1] + d[i] - 2 * d[k])
+      const hz = rate / (k + shift)
+      if (hz < 65 || hz > 500) return null
+      return { hz, quality: 1 - d[k] }
+    }
+    return null
+  }
+}
+
+export function classify(points: Voice[], mode: Mode): Segment {
+  const hz = points.map((p) => p.hz)
+  const n = hz.length
+  const side = Math.max(2, Math.round(n * 0.2))
+  const first = quantile(hz.slice(0, side), 0.5)
+  const last = quantile(hz.slice(-side), 0.5)
+  const bottom = quantile(hz, 0.08),
+    top = quantile(hz, 0.92)
+  const delta = st(last, first),
+    span = st(top, bottom)
+  const pos = hz.indexOf(Math.min(...hz)) / (n - 1)
+  const quality = quantile(
+    points.map((p) => p.quality),
+    0.5,
+  )
+  const start = points[0].t,
+    end = points[n - 1].t
+  const interrupted = points.some((p, i) => i > 0 && p.t - points[i - 1].t > 0.08)
+  const peakAt = hz.indexOf(Math.max(...hz)) / (n - 1)
+  const tail = hz.slice(Math.floor(0.4 * n))
+  const plateau = st(quantile(tail, 0.9), quantile(tail, 0.1))
+  let reason = '',
+    tone: Tone | null = null
+  if (n < settings[mode].min) reason = 'Слишком мало кадров с голосом'
+  else if (end - start > (mode === 'slow' ? 1.6 : 0.85)) reason = 'Длинный участок без чёткой границы слогов'
+  else if (hz.some((h, i) => i && Math.abs(st(h, hz[i - 1])) > 5))
+    reason = 'Скачок частоты, возможна ошибка октавы'
+  else if ((n * hop) / (end - start + hop) < (interrupted ? 0.52 : 0.7)) reason = 'Много разрывов голоса'
+  else if (pos > 0.15 && pos < 0.85 && st(first, bottom) > 1.65 && st(last, bottom) > 1.65) tone = 3
+  // A voiced initial can glide into a sustained vowel. A late steep fall
+  // is different from a flat vowel, even if the endpoints coincide.
+  else if (peakAt > 0.18 && peakAt < 0.8 && st(top, last) > 4 && st(top, quantile(hz.slice(-side), 0.25)) > 5)
+    tone = 4
+  else if (
+    (span < 1.7 && Math.abs(delta) < 1.3) ||
+    (n >= 16 && delta > 0 && plateau < 1.1 && st(top, last) < 1.25 && st(top, quantile(tail, 0.5)) < 0.8)
+  )
+    tone = 1
+  else if (delta > 1.8 && st(top, last) < 1.4 && st(first, bottom) < 1.65) tone = 2
+  else if (delta < -1.8 && st(top, first) < 1.4 && st(last, bottom) < 1.65) tone = 4
+  else reason = 'Форма неоднозначна'
+  if (tone && interrupted) reason = 'В середине пропала частота. Граница слога и тон неуверенные'
+  else if (tone === 1 && delta > 1.8) reason = 'Сначала подъём, затем ровный участок. Проверьте начало слога'
+  else if (tone === 4 && st(top, first) > 2) reason = 'Перед спадом был подъём. Проверьте начало слога'
+  return { start, end, points, interrupted, first, last, bottom, top, delta, quality, tone, reason }
+}
+
+// Short gaps may occur inside a creaky vowel. Keep missing frames missing.
+// Split contiguous speech only on a local energy valley or a pitch reset.
+function divide(run: Voice[], mode: Mode) {
+  const { side, valley } = settings[mode]
+  const cuts = [0]
+  for (let i = side; i < run.length - side; i++) {
+    if (i - cuts[cuts.length - 1] < side) continue
+    const before = run.slice(i - side, i),
+      after = run.slice(i, i + side)
+    const v = run[i].rms
+    const peak = (a: Voice[]) => Math.max(...a.map((p) => p.rms))
+    const dip = v < run[i - 1].rms && v <= run[i + 1].rms && v < valley * Math.min(peak(before), peak(after))
+    const reset =
+      mode === 'fast' &&
+      Math.abs(st(run[i].hz, run[i - 1].hz)) > 3.5 &&
+      Math.abs(st(run[i].hz, run[i - 1].hz)) < 9 &&
+      v < 0.85 * Math.min(peak(before), peak(after))
+    if (dip || reset) cuts.push(i)
+  }
+  return cuts.map((start, i) => classify(run.slice(start, cuts[i + 1]), mode))
+}
+
+export function segments(frames: Frame[], mode: Mode): Segment[] {
+  const runs: Voice[][] = []
+  let previous = -Infinity
+  for (let i = 0; i < frames.length; i++) {
+    const f = frames[i]
+    if (f.hz === null) continue
+    if (i - previous > settings[mode].gap) runs.push([])
+    const a = frames[i - 1]?.hz,
+      b = frames[i + 1]?.hz
+    const hz = a && b ? quantile([a, f.hz, b], 0.5) : f.hz
+    runs[runs.length - 1].push({ ...f, hz })
+    previous = i
+  }
+  // Reject short, isolated frequency jumps at an edge. Keep the original
+  // estimates for inspection in the diagnostic track.
+  const groups = runs
+    .map((run) => {
+      let a = 0,
+        b = run.length
+      const broken = (i: number) => Math.abs(st(run[i].hz, run[i - 1].hz)) > 5
+      for (let i = 1; i <= 2 && i < run.length - 2; i++) {
+        if (broken(i)) a = i
+        if (broken(run.length - i)) b = run.length - i
+      }
+      return run.slice(a, b)
+    })
+    .filter((r) => r.length >= 3)
+    .flatMap((r) => divide(r, mode))
+  if (mode === 'fast') return groups
+  const result: Segment[] = []
+  for (const s of groups) {
+    const prev = result.at(-1)
+    // Creaky voice can suppress periodicity near the bottom of T3.
+    // Only group a descent and recovery if energy persists through the gap.
+    if (
+      prev &&
+      !prev.interrupted &&
+      s.start - prev.end <= 0.3 &&
+      s.start - prev.end > 0.08 &&
+      prev.delta < -1.5 &&
+      s.delta > 1 &&
+      s.end - prev.start < 1.1 &&
+      frames.slice(Math.round(prev.end / hop), Math.floor(s.start / hop) - 1).every((f) => f.rms > 0.002)
+    ) {
+      const merged = classify([...prev.points, ...s.points], mode)
+      if (merged.tone === 3) {
+        result[result.length - 1] = merged
+        continue
+      }
+    }
+    result.push(s)
+  }
+  return result
+}
+
+export function analyze(pcm: Float32Array, sampleRate: number, mode: Mode) {
+  const tracker = new Tracker(sampleRate)
+  tracker.update(pcm, pcm.length)
+  return { frames: tracker.frames, parts: segments(tracker.frames, mode) }
+}
