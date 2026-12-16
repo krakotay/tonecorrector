@@ -1,3 +1,5 @@
+import { Pyin } from './pyin'
+export type Detector = 'pYIN' | 'YIN' | 'FCPE'
 import { LocalizedError } from './i18n'
 
 // The acoustic path has no text input or dictionary dependencies.
@@ -81,7 +83,9 @@ export class Tracker {
   private readonly window: Float32Array
   private readonly diff: Float32Array
   readonly frames: Frame[] = []
-  constructor(readonly sampleRate: number) {
+  private readonly pyin?: Pyin
+  constructor(readonly sampleRate: number, readonly detector: Detector = 'pYIN') {
+    if (detector === 'pYIN') this.pyin = new Pyin()
     if (sampleRate < 8000 || sampleRate > 192000) throw new LocalizedError('unsupportedRate')
     this.stride = Math.max(1, Math.floor(sampleRate / 12000))
     this.rate = sampleRate / this.stride
@@ -117,16 +121,17 @@ export class Tracker {
       let energy = 0
       for (let i = center - half; i < center + half; i++) energy += pcm[i] ** 2
       const level = Math.sqrt(energy / (2 * half))
-      let pitch = rms >= 0.002 ? this.pitch() : null
+      let pitch = this.detector !== 'FCPE' && rms >= 0.002 ? this.pitch() : null
       const previous = this.frames.at(-1)?.hz
       const earlier = this.frames.at(-2)?.hz
-      if (!pitch && previous && earlier && previous < earlier && rms >= 0.002) {
+      if (this.detector === 'YIN' && !pitch && previous && earlier && previous < earlier && rms >= 0.002) {
         // A rapid fall can lose periodicity over 21 ms. Require continuity
         // with the measured descent before accepting a shorter window.
         const short = this.pitch(Math.round(this.rate * 0.012))
         if (short && short.hz < previous && st(previous, short.hz) < 3) pitch = short
       }
       this.frames.push({ t, rms, level, hz: pitch ? pitch.hz : null, quality: pitch ? pitch.quality : 0 })
+      this.pyin?.update(this.frames, rms >= 0.002 ? this.diff : null, this.rate)
       this.cursor = Math.round(this.frames.length * hop * sampleRate)
     }
   }
@@ -144,6 +149,7 @@ export class Tracker {
       }
       total += sum
       d[i] = total > 0 ? (i * sum) / total : 1
+      if (this.pyin) continue
       const k = i - 1
       if (k < 2 || d[k] >= 0.26 || d[k] > d[k - 1] || d[k] >= d[i]) continue
       const shift = (0.5 * (d[k - 1] - d[i])) / (d[k - 1] + d[i] - 2 * d[k])

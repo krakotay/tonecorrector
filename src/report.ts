@@ -30,7 +30,7 @@ export function report(
       (c.pcm.length / c.rate).toFixed(3) +
       's  ' +
       c.rate +
-      'Hz mono  YIN 65–500Hz / 10ms',
+      `Hz mono  ${c.tracker.detector} 65–500Hz / 10ms`,
     'peak=' +
       peak.toFixed(3) +
       '  clip=' +

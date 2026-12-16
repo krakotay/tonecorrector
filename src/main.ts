@@ -34,7 +34,8 @@ import {
   CircleCheck,
   CircleAlert,
 } from 'lucide'
-import { segments, limit, type Segment, type Mode } from './analysis'
+import { infer } from './fcpe'
+import { type Detector, segments, limit, type Segment, type Mode } from './analysis'
 import { clip, audio, capture, loadFile, wav, type Clip } from './audio'
 import { align, parse, compare, segmentReason, type Target } from './reference'
 import { chart, extent, colors, tints } from './chart'
@@ -106,7 +107,10 @@ function iconButton(b: HTMLButtonElement, icon: typeof Play, title: string) {
   b.title = title
   b.setAttribute('aria-label', title)
 }
+const detectorSelect = el<HTMLSelectElement>('detector')
+let detector: Detector = 'pYIN'
 function state() {
+  detectorSelect.disabled = live || busy
   for (const id of ['slow', 'fast', 'upload', 'play', 'save', 'copy', 'demo', 'calibrate'])
     button(id).disabled = live || busy
   rec.disabled = busy
@@ -266,7 +270,7 @@ function glyph(part: Segment) {
 function renderRows() {
   const scroll = results.scrollTop
   results.replaceChildren()
-  detail.textContent = live ? t('preliminary') : t('selectSyllable')
+  detail.textContent = live ? t('preliminary') + ' · ' + current.tracker.detector : t('selectSyllable')
   message(el('notice'), live ? '' : warning())
   const aligned = live ? [] : align(parts, targets)
   const n = parts.length
@@ -378,13 +382,49 @@ function setMode(m: Mode) {
   for (const id of ['slow', 'fast']) el(id).setAttribute('aria-pressed', String(m === id))
   if (current) render()
 }
+async function finishClip(c: Clip, next = detector) {
+  if (next === 'FCPE') {
+    busy = true
+    live = false
+    stopMic = undefined
+    state()
+    el('inference').hidden = false
+    try {
+      const prepared = c.tracker.detector === next ? c : { ...clip(c.pcm, c.rate, c.source, next), date: c.date }
+      await infer(prepared)
+      c = prepared
+    } catch (error) {
+      // Preserve a new microphone recording even if inference fails.
+      if (c.source === 'mic' && c.tracker.detector !== next && c !== current) {
+        detector = c.tracker.detector
+        setClip(c)
+      }
+      detectorSelect.value = detector
+      busy = false
+      state()
+      fail(error)
+      return
+    } finally {
+      el('inference').hidden = true
+    }
+  }
+  detector = next
+  setClip(c)
+}
+detectorSelect.onchange = () => {
+  stopPlay()
+  clearError()
+  const next = detectorSelect.value as Detector
+  const { pcm, rate, source, date } = current
+  void finishClip({ ...clip(pcm, rate, source, next), date }, next)
+}
 function setDemo() {
   guide.close()
   phrase.value = '妈 麻 马 骂'
   readPhrase()
   setMode('slow')
   const { pcm, rate } = demo()
-  setClip(clip(pcm, rate, 'demo'))
+  void finishClip(clip(pcm, rate, 'demo', detector))
 }
 const calibrationPanel = calibration(render, () => rec.click())
 function register() {
@@ -427,8 +467,9 @@ rec.onclick = async () => {
           render()
         }
       },
-      setClip,
+      (c) => void finishClip(c),
       failed,
+      detector === 'FCPE' ? 'pYIN' : detector,
     )
     live = true
     busy = false
@@ -461,7 +502,7 @@ file.onchange = async () => {
   busy = true
   state()
   try {
-    setClip(await loadFile(selected))
+    await finishClip(await loadFile(selected, detector))
   } catch (e) {
     busy = false
     state()

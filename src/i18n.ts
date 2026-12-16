@@ -1,4 +1,8 @@
 const messages = {
+  detector: ['Pitch detector', '基频算法', 'Алгоритм'],
+  inference: ['Preparing FCPE and analysing audio… First download ≈ 59 MB.', '正在准备 FCPE 并分析音频…首次下载约 59 MB。', 'Подготовка FCPE и анализ звука… При первом запуске загрузится около 59 МБ.'],
+  fcpeWeb: ['Open the site over HTTPS or localhost to use FCPE.', '请通过 HTTPS 或 localhost 打开网站以使用 FCPE。', 'Для FCPE откройте сайт через HTTPS или localhost.'],
+  fcpeFailed: ['FCPE failed. Check your connection and retry.', 'FCPE 运行失败。请检查网络并重试。', 'Не удалось запустить FCPE. Проверьте соединение и повторите попытку.'],
   pageTitle: ['ToneLab — Mandarin Tone Trainer', 'ToneLab — 普通话声调练习', 'ToneLab — Тренажёр китайских тонов'],
   language: ['Interface language', '界面语言', 'Язык интерфейса'],
   auto: ['Auto', '自动', 'Авто'],

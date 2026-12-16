@@ -926,7 +926,7 @@ summary { cursor: pointer }
   #calibrate { margin-left: auto; }
   #calibration { padding: 18px; }
 }
-#language {
+#language, #detector {
   color: #4d5267;
   background: white;
   border: 1px solid var(--line);
@@ -937,7 +937,7 @@ summary { cursor: pointer }
   font-size: 13px;
   cursor: pointer;
 }
-#language:focus-visible {
+#language:focus-visible, #detector:focus-visible {
   outline: 2px solid #9884ff;
   outline-offset: 3px;
 }
@@ -946,4 +946,13 @@ summary { cursor: pointer }
 }
 @media (max-width: 370px) {
   #calibrate { font-size: 0; gap: 0; padding: 6px; }
+}
+
+.intro { flex-wrap: wrap; gap: 12px; }
+.detector, #inference { font-size: 13px; color: #555b76; }
+.detector { margin-left: auto; }
+#detector { margin-left: 5px; padding: 9px; }
+#inference { margin: 0 0 14px; }
+@media (max-width: 690px) {
+  .detector { margin-left: 0; }
 }

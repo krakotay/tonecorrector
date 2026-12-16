@@ -1,5 +1,5 @@
 import { LocalizedError } from './i18n'
-import { limit, Tracker } from './analysis'
+import { limit, Tracker, type Detector } from './analysis'
 import WORKLET from './capture.worklet.js' with { type: 'text' }
 
 export type Clip = {
@@ -9,9 +9,9 @@ export type Clip = {
   tracker: Tracker
   date: string
 }
-export function clip(pcm: Float32Array, rate: number, source: Clip['source']): Clip {
+export function clip(pcm: Float32Array, rate: number, source: Clip['source'], detector: Detector = 'pYIN'): Clip {
   if (!pcm.length || pcm.length > rate * limit) throw new LocalizedError('invalidDuration', [limit])
-  const tracker = new Tracker(rate)
+  const tracker = new Tracker(rate, detector)
   tracker.update(pcm, pcm.length)
   return { pcm, rate, source, tracker, date: new Date().toISOString() }
 }
@@ -23,7 +23,7 @@ export async function audio() {
   if (context.state !== 'running') throw new LocalizedError('audioContext', [context.state])
   return context
 }
-export async function loadFile(file: File) {
+export async function loadFile(file: File, detector: Detector) {
   if (file.size > 32 * 1024 * 1024) throw new LocalizedError('audioTooLarge')
   const ctx = await audio()
   const buffer = await ctx.decodeAudioData(await file.arrayBuffer())
@@ -33,12 +33,13 @@ export async function loadFile(file: File) {
     const channel = buffer.getChannelData(i)
     for (let j = 0; j < pcm.length; j++) pcm[j] += channel[j] / buffer.numberOfChannels
   }
-  return clip(pcm, buffer.sampleRate, 'file')
+  return clip(pcm, buffer.sampleRate, 'file', detector)
 }
 export async function capture(
   update: (live: Clip) => void,
   complete: (c: Clip) => void,
   fail: (e: unknown) => void,
+  detector: Detector = 'pYIN',
 ) {
   const localDocument = location.protocol === 'content:' || location.protocol === 'file:'
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)
@@ -112,7 +113,7 @@ export async function capture(
     if (settings.echoCancellation || settings.autoGainControl || settings.noiseSuppression)
       throw new LocalizedError('micProcessing')
     const rate = ctx.sampleRate
-    const tracker = new Tracker(rate)
+    const tracker = new Tracker(rate, detector)
     const pcm = new Float32Array(rate * limit)
     const date = new Date().toISOString()
     let length = 0

@@ -23,6 +23,13 @@
   <main class="wrap">
     <div class="intro flex">
       <h1 data-i18n="heading">Mandarin Tone Trainer</h1>
+      <label class="detector"><span data-i18n="detector">Pitch</span>
+        <select id="detector">
+          <option>pYIN</option>
+          <option value="FCPE">FCPE</option>
+          <option value="YIN">YIN (legacy)</option>
+        </select>
+      </label>
       <div class="tabs" role="group" aria-label="Speech pace" data-i18n-aria-label="pace">
         <button id="slow" aria-pressed="true" title="Pause between syllables" data-i18n-title="slowHint"><i data-lucide="turtle"></i><span data-i18n="slow">Slow speech</span></button>
         <button id="fast" aria-pressed="false" title="For connected speech" data-i18n-title="fastHint"><i data-lucide="rabbit"></i><span data-i18n="fast">Fast speech</span></button>
@@ -44,6 +51,7 @@
       </div>
       <div id="hint" hidden></div>
     </section>
+    <div role="status" id="inference" data-i18n="inference" hidden></div>
     <div role="alert" id="error" hidden></div>
     <div class="studio">
       <section class="card graph">
