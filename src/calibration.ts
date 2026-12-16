@@ -1,3 +1,4 @@
+import { describeError, t } from './i18n'
 import { capture } from './audio'
 import type { Frame } from './analysis'
 import { hold, readRegister, separation, type Register } from './register'
@@ -9,7 +10,7 @@ const canvas = el('calGraph') as HTMLCanvasElement
 const progress = el('calProgress') as HTMLProgressElement
 const file = el('calFile') as HTMLInputElement
 const status = el('calStatus')
-const hz = (v?: number) => (v ? Math.round(v) + ' Гц' : '—')
+const hz = (v?: number) => (v ? Math.round(v) + ' ' + t('hz') : '—')
 
 function draw(frames: Frame[], high?: number) {
   const w = canvas.clientWidth,
@@ -61,27 +62,27 @@ export function calibration(changed: () => void, record: () => void) {
     /* Storage may be unavailable in a local document. */
   }
 
-  function idle(message = 'В браузере сохраняются только две частоты.') {
+  function idle(message = t('calStorage')) {
     el('calLive').hidden = true
     el('calIntro').hidden = false
     el('calFiles').hidden = false
     el('calStart').hidden = false
-    el('calStart').textContent = profile ? 'Измерить заново' : 'Начать калибровку'
-    el('calSkip').textContent = beforeRecording ? (profile ? 'К записи' : 'Пропустить') : 'Готово'
+    el('calStart').textContent = profile ? t('measureAgain') : t('startCalibration')
+    el('calSkip').textContent = beforeRecording ? (profile ? t('toRecording') : t('skip')) : t('done')
     el('calReset').hidden = el('calSave').hidden = !profile
     el('calHigh').textContent = hz(profile?.high)
     el('calLow').textContent = hz(profile?.low)
-    el('calibrate').title = profile ? hz(profile.low) + ' – ' + hz(profile.high) : 'Измерить диапазон голоса'
+    el('calibrate').title = profile ? hz(profile.low) + ' – ' + hz(profile.high) : t('measureRange')
     status.textContent = message
   }
   function save(value?: Register) {
     profile = value
-    let message = value ? 'Диапазон сохранён. Границы отмечены на графике записи.' : 'Калибровка сброшена.'
+    let message = value ? t('rangeSaved') : t('calReset')
     try {
       if (value) localStorage.setItem(key, JSON.stringify(value))
       else localStorage.removeItem(key)
     } catch {
-      message = 'Хранилище недоступно. Изменения действуют до перезагрузки.'
+      message = t('storageUnavailable')
     }
     idle(message)
     changed()
@@ -121,15 +122,15 @@ export function calibration(changed: () => void, record: () => void) {
     el('calHigh').textContent = el('calLow').textContent = el('calHz').textContent = '—'
     el('calIntro').hidden = el('calStart').hidden = el('calFiles').hidden = true
     el('calLive').hidden = false
-    el('calStep').textContent = '1 из 2 · Тяните «а» повыше'
-    el('calSkip').textContent = 'Отменить'
-    status.textContent = 'Подключаю микрофон…'
+    el('calStep').textContent = t('highStep')
+    el('calSkip').textContent = t('cancel')
+    status.textContent = t('connectingMic')
     progress.value = 0
     draw([])
     const failed = (e: unknown) => {
       if (generation === token) {
         stop = undefined
-        idle(String(e))
+        idle(describeError(e))
       }
     }
     try {
@@ -147,23 +148,23 @@ export function calibration(changed: () => void, record: () => void) {
           el('calHz').textContent = hz(now ?? undefined)
           progress.value = sample.seconds
           status.textContent = !now
-            ? 'Тяните «а» ровно, без пауз.'
+            ? t('holdAh')
             : now > ceiling
-              ? 'Опустите голос до зелёной области.'
-              : 'Удерживайте высоту · ' + sample.seconds.toFixed(1) + ' / 2 с'
+              ? t('lowerToGreen')
+              : t('holdPitch', sample.seconds.toFixed(1))
           if (!sample.complete) return
           if (!high) {
             if (sample.hz < 65 * separation) {
-              status.textContent = 'Начните чуть выше, чтобы осталось место для низкого звука.'
+              status.textContent = t('startHigher')
               return
             }
             high = sample.hz
             el('calHigh').textContent = hz(high)
-            el('calStep').textContent = '2 из 2 · Теперь пониже'
+            el('calStep').textContent = t('lowStep')
             start = frames.length
             progress.value = 0
             draw([], high)
-            status.textContent = 'Опустите голос до зелёной области.'
+            status.textContent = t('lowerToGreen')
           } else {
             result = { version: 1, high, low: sample.hz }
             stop?.()
@@ -173,7 +174,7 @@ export function calibration(changed: () => void, record: () => void) {
           if (token !== generation) return
           stop = undefined
           if (result) save(result)
-          else idle('Время вышло. Попробуйте ещё раз.')
+          else idle(t('calTimeout'))
         },
         failed,
       )
@@ -202,17 +203,23 @@ export function calibration(changed: () => void, record: () => void) {
     if (!selected) return
     const token = ++generation
     try {
-      if (selected.size > 4096) throw Error('Файл больше 4 КБ.')
+      if (selected.size > 4096) {
+        status.textContent = t('invalidCalFile')
+        return
+      }
       const value = readRegister(await selected.text())
       if (token === generation && dialog.open) save(value)
     } catch {
       if (token === generation)
-        status.textContent = 'Не удалось прочитать профиль. Выберите JSON калибровки ToneLab.'
+        status.textContent = t('invalidCalFile')
     }
   }
   idle()
   return {
     open,
+    refresh: () => {
+      if (!dialog.open) idle()
+    },
     get profile() {
       return profile
     },

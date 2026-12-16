@@ -1,3 +1,4 @@
+import { LocalizedError } from './i18n'
 import { limit, Tracker } from './analysis'
 import WORKLET from './capture.worklet.js' with { type: 'text' }
 
@@ -9,7 +10,7 @@ export type Clip = {
   date: string
 }
 export function clip(pcm: Float32Array, rate: number, source: Clip['source']): Clip {
-  if (!pcm.length || pcm.length > rate * limit) throw Error('Нужна запись длительностью до ' + limit + ' с.')
+  if (!pcm.length || pcm.length > rate * limit) throw new LocalizedError('invalidDuration', [limit])
   const tracker = new Tracker(rate)
   tracker.update(pcm, pcm.length)
   return { pcm, rate, source, tracker, date: new Date().toISOString() }
@@ -19,14 +20,14 @@ let context: AudioContext | undefined
 export async function audio() {
   if (!context) context = new AudioContext()
   if (context.state !== 'running') await context.resume()
-  if (context.state !== 'running') throw Error('AudioContext: ' + context.state)
+  if (context.state !== 'running') throw new LocalizedError('audioContext', [context.state])
   return context
 }
 export async function loadFile(file: File) {
-  if (file.size > 32 * 1024 * 1024) throw Error('Файл больше 32 МБ.')
+  if (file.size > 32 * 1024 * 1024) throw new LocalizedError('audioTooLarge')
   const ctx = await audio()
   const buffer = await ctx.decodeAudioData(await file.arrayBuffer())
-  if (buffer.duration > limit) throw Error('Запись длиннее ' + limit + ' с.')
+  if (buffer.duration > limit) throw new LocalizedError('audioTooLong', [limit])
   const pcm = new Float32Array(buffer.length)
   for (let i = 0; i < buffer.numberOfChannels; i++) {
     const channel = buffer.getChannelData(i)
@@ -40,14 +41,8 @@ export async function capture(
   fail: (e: unknown) => void,
 ) {
   const localDocument = location.protocol === 'content:' || location.protocol === 'file:'
-  const openOverHttps =
-    'Для записи на телефоне откройте ToneLab по HTTPS в обычной вкладке браузера.'
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)
-    throw Error(
-      localDocument
-        ? 'Браузер не предоставляет доступ к микрофону при открытии этого файла. ' + openOverHttps
-        : 'Микрофон недоступен для этой страницы. Откройте её по HTTPS или через localhost.',
-    )
+    throw new LocalizedError(localDocument ? 'micUnavailableLocal' : 'micUnavailable')
   // Start the permission request inside the click, before any async work.
   const pendingStream = navigator.mediaDevices.getUserMedia({
     audio: {
@@ -66,15 +61,12 @@ export async function capture(
     stream = await pendingStream
   } catch (error) {
     if (!(error instanceof DOMException) || error.name !== 'NotAllowedError') throw error
-    const help = localDocument
-      ? 'Браузер отклонил запрос микрофона для локального HTML. ' + openOverHttps
-      : 'Проверьте разрешение на микрофон для сайта и для самого браузера в настройках телефона.'
-    throw new DOMException(help + ' Ответ браузера: ' + error.message, error.name)
+    throw new LocalizedError(localDocument ? 'micDeniedLocal' : 'micDenied', [error.message], error.name)
   }
   let ctx: AudioContext
   try {
     ctx = await pendingAudio
-    if (!ctx.audioWorklet) throw Error('Этот браузер не поддерживает AudioWorklet.')
+    if (!ctx.audioWorklet) throw new LocalizedError('noWorklet')
     if (!registered) {
       await ctx.audioWorklet.addModule('data:text/javascript;charset=utf-8,' + encodeURIComponent(WORKLET))
       registered = true
@@ -103,19 +95,22 @@ export async function capture(
     }
   }
   const state = () => {
-    if (ctx.state !== 'running') abort(Error('Запись прервана. AudioContext: ' + ctx.state))
+    if (ctx.state !== 'running') {
+      const stateError = new LocalizedError('audioContext', [ctx.state])
+      abort(new LocalizedError('recordingInterrupted', [stateError]))
+    }
   }
   const stop = () => {
     if (done || stopping) return
     stopping = true
     node!.port.postMessage('stop')
     window.clearTimeout(timer)
-    timer = window.setTimeout(() => abort(Error('AudioWorklet не подтвердил остановку.')), 2000)
+    timer = window.setTimeout(() => abort(new LocalizedError('workletStop')), 2000)
   }
   try {
     const settings = stream.getAudioTracks()[0].getSettings()
     if (settings.echoCancellation || settings.autoGainControl || settings.noiseSuppression)
-      throw Error('Браузер включил обработку микрофона вопреки запросу.')
+      throw new LocalizedError('micProcessing')
     const rate = ctx.sampleRate
     const tracker = new Tracker(rate)
     const pcm = new Float32Array(rate * limit)
@@ -123,12 +118,12 @@ export async function capture(
     let length = 0
     input = ctx.createMediaStreamSource(stream)
     node = new AudioWorkletNode(ctx, 'capture', { channelCount: 1, channelCountMode: 'explicit' })
-    node.onprocessorerror = () => abort(Error('Ошибка процессора AudioWorklet.'))
-    stream.getAudioTracks()[0].onended = () => abort(Error('Микрофон отключён.'))
+    node.onprocessorerror = () => abort(new LocalizedError('workletError'))
+    stream.getAudioTracks()[0].onended = () => abort(new LocalizedError('micDisconnected'))
     ctx.addEventListener('statechange', state)
     const watchdog = () => {
       window.clearTimeout(timer)
-      timer = window.setTimeout(() => abort(Error('Нет данных микрофона более 3 с.')), 3000)
+      timer = window.setTimeout(() => abort(new LocalizedError('micNoData')), 3000)
     }
     watchdog()
     node.port.onmessage = ({ data }) => {
@@ -136,7 +131,7 @@ export async function capture(
       try {
         if (data === 'end') {
           close()
-          if (!length) throw Error('Микрофон не передал данные.')
+          if (!length) throw new LocalizedError('micEmpty')
           complete({ pcm: pcm.slice(0, length), tracker, rate, date, source: 'mic' })
           return
         }

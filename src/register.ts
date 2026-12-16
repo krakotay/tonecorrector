@@ -1,3 +1,4 @@
+import { LocalizedError } from './i18n'
 import { hop, type Frame, type Segment } from './analysis'
 
 export type Register = { version: 1; low: number; high: number }
@@ -13,7 +14,7 @@ export function readRegister(text: string): Register {
     data.high > 500 ||
     data.high < data.low * separation
   )
-    throw Error('Нужен профиль ToneLab с двумя частотами от 65 до 500 Гц и разницей от четырёх полутонов.')
+    throw new LocalizedError('invalidRegister')
   return { version: 1, low: data.low, high: data.high }
 }
 
@@ -60,9 +61,9 @@ export function applyRegister(parts: Segment[], profile: Register) {
     ) {
       s.tone = 3
       s.shortThird = true
-      s.reason = 'Низкий регистр перед более высоким слогом. Вероятен сокращённый третий тон'
+      s.reason = 'possibleShortThird'
     } else {
-      s.reason = 'Ровный участок в нижней части вашего диапазона. Проверьте высоту первого тона'
+      s.reason = 'flatLow'
     }
   }
 }

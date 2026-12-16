@@ -1,9 +1,10 @@
+import { t as translate } from './i18n'
 import type { Register } from './register'
 import type { Clip } from './audio'
 import type { Segment } from './analysis'
 export const colors = ['#858ca5', '#7251f3', '#0bb397', '#f39824', '#f45270', '#287cc2']
 export const tints = ['#f0f1f8', '#f0ecff', '#e1f9f3', '#fff3df', '#ffe9ef', '#e4f2ff']
-const hzLabel = (hz: number) => Math.round(hz) + ' Гц'
+const hzLabel = (hz: number) => Math.round(hz) + ' ' + translate('hz')
 const grid = '#e3e5ee'
 export const extent = (clip: Clip) => clip.pcm.length / clip.rate
 
@@ -25,7 +26,7 @@ export function chart(box: HTMLElement) {
     if (!current || e.pointerType === 'touch') return
     const t = time(e)
     const hz = current.tracker.frames[Math.round((t - current.tracker.frames[0]?.t) * 100)]?.hz
-    tip.textContent = t.toFixed(2) + ' с · ' + (hz ? hzLabel(hz) : 'нет F0')
+    tip.textContent = translate('seconds', t.toFixed(2)) + ' · ' + (hz ? hzLabel(hz) : translate('noPitch'))
     tip.hidden = false
     tip.style.left = Math.max(0, Math.min(x(t) + 7, box.clientWidth - tip.offsetWidth)) + 'px'
     tip.style.top = Math.max(0, e.clientY - box.getBoundingClientRect().top - 35) + 'px'
@@ -78,7 +79,7 @@ export function chart(box: HTMLElement) {
       ctx.fillText(s, l, t)
     }
     ctx.textAlign = 'right'
-    label('Гц', left - 8, 14)
+    label(translate('hz'), left - 8, 14)
     for (let i = 0; i < 4; i++) {
       const hz = min + i * step
       label(String(hz), left - 8, y(hz))
@@ -101,7 +102,7 @@ export function chart(box: HTMLElement) {
       ctx.setLineDash([3, 5])
       line(x(t), top, x(t), bottom, '#eceef5')
       ctx.setLineDash([])
-      label(Number(t.toFixed(2)).toString() + ' с', x(t), h - 7, undefined, small ? 10 : 11)
+      label(translate('seconds', Number(t.toFixed(2))), x(t), h - 7, undefined, small ? 10 : 11)
     }
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
@@ -121,7 +122,7 @@ export function chart(box: HTMLElement) {
         ctx.roundRect(middle - length / 2, 1, length, small ? 22 : 25, 7)
         ctx.fill()
         label(
-          index ? index + ' тон' + (s.reason ? '?' : '') : '?',
+          index ? translate(s.reason ? 'uncertainTone' : 'tone', index) : '?',
           middle,
           small ? 12 : 14,
           color,

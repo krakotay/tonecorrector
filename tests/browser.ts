@@ -19,7 +19,7 @@ const browser = await chromium.launch({
   ],
 })
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 960 } })
+  const page = await browser.newPage({ locale: 'ru-RU', viewport: { width: 1440, height: 960 } })
   const errors: string[] = [],
     requests: string[] = []
   page.setDefaultTimeout(5000)
@@ -27,7 +27,8 @@ try {
   page.on('request', (r) => {
     if (/^https?:/.test(r.url())) requests.push(r.url())
   })
-  await page.goto(pathToFileURL(resolve('dist/index.html')).href)
+  const url = pathToFileURL(resolve('dist/index.html')).href
+  await page.goto(url)
   await page.evaluate(() => document.fonts.ready)
   const log = () => page.innerText('#log')
   const noError = async () => assert.equal(await page.textContent('#error'), '')
@@ -140,6 +141,83 @@ try {
   await page.waitForSelector('#error:visible')
   assert.equal(await source(), before)
   assert.match(await log(), /NotAllowedError/)
+  const localized = await browser.newPage({ locale: 'zh-CN', viewport: { width: 320, height: 844 } })
+  localized.on('pageerror', (e) => errors.push(String(e)))
+  localized.on('request', (r) => {
+    if (/^https?:/.test(r.url())) requests.push(r.url())
+  })
+  await localized.goto(url)
+  const checkLanguage = async (lang: string, heading: string) => {
+    await localized.waitForSelector('html[lang="' + lang + '"]')
+    assert.equal(await localized.innerText('h1'), heading)
+    for (const width of [320, 390, 690, 691, 851, 1021, 1440]) {
+      await localized.setViewportSize({ width, height: 844 })
+      await localized.evaluate(() => document.fonts.ready)
+      assert.ok(
+        await localized.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        lang + ' overflow ' + width,
+      )
+    }
+  }
+  await checkLanguage('zh-CN', '普通话声调练习')
+  assert.equal(await localized.inputValue('#language'), 'auto')
+  assert.equal(await localized.getAttribute('#play', 'aria-label'), '播放录音')
+  assert.match(await localized.innerText('.row:first-child strong'), /第 1 声/)
+  await localized.hover('#plot')
+  assert.match(await localized.innerText('#tip'), /秒/)
+  await localized.click('#examples')
+  await localized.getByText('问候', { exact: true }).click()
+  assert.match(await localized.innerText('#notice'), /已跳过比对/)
+  await localized.click('#help')
+  assert.match(await localized.innerText('#guide'), /音高曲线/)
+  await localized.click('#close')
+  await localized.click('#calibrate')
+  assert.match(await localized.innerText('#calibration'), /校准/)
+  await localized.click('#calClose')
+  await localized.fill('#phrase', 'ma4 ma3 ma2 ma1')
+  await localized.click('.row:first-child')
+  const localizedLog = await localized.innerText('#log')
+  assert.match(localizedLog, /目标为/)
+  const f0 = localizedLog.split(' | ').at(-1)
+  await localized.selectOption('#language', 'en')
+  await checkLanguage('en', 'Mandarin Tone Trainer')
+  assert.equal(await localized.inputValue('#phrase'), 'ma4 ma3 ma2 ma1')
+  assert.match(await localized.innerText('.row.selected strong'), /Tone 1/)
+  assert.match(await localized.innerText('#detail'), /Target:/)
+  assert.equal((await localized.innerText('#log')).split(' | ').at(-1), f0)
+  await localized.reload()
+  await checkLanguage('en', 'Mandarin Tone Trainer')
+  assert.equal(await localized.inputValue('#language'), 'en')
+  await localized.selectOption('#language', 'auto')
+  await checkLanguage('zh-CN', '普通话声调练习')
+  await localized.reload()
+  await checkLanguage('zh-CN', '普通话声调练习')
+  await localized.setInputFiles('#file', { name: 'bad.wav', mimeType: 'audio/wav', buffer: Buffer.from('bad') })
+  await localized.waitForSelector('#error:visible')
+  assert.match(await localized.innerText('#error'), /无法打开音频文件/)
+  await localized.selectOption('#language', 'en')
+  assert.match(await localized.innerText('#error'), /Could not open the audio file/)
+  await localized.close()
+
+  const fallback = await browser.newPage({ locale: 'fr-FR' })
+  await fallback.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', { value: ['fr-FR', 'de-DE'], configurable: true })
+  })
+  await fallback.goto(url)
+  await fallback.waitForSelector('html[lang="en"]')
+  assert.equal(await fallback.innerText('h1'), 'Mandarin Tone Trainer')
+  assert.equal(await fallback.inputValue('#language'), 'auto')
+  await fallback.close()
+
+  const secondPreference = await browser.newPage()
+  await secondPreference.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', { value: ['fr-FR', 'zh-TW', 'en-US'] })
+  })
+  await secondPreference.goto(url)
+  await secondPreference.waitForSelector('html[lang="zh-CN"]')
+  assert.equal(await secondPreference.innerText('h1'), '普通话声调练习')
+  await secondPreference.close()
+
   assert.deepEqual(errors, [])
   assert.deepEqual(requests, [])
   console.log('Browser smoke OK. No HTTP requests.')

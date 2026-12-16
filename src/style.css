@@ -926,7 +926,24 @@ summary { cursor: pointer }
   #calibrate { margin-left: auto; }
   #calibration { padding: 18px; }
 }
+#language {
+  color: #4d5267;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 5px 6px;
+  margin-left: 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+#language:focus-visible {
+  outline: 2px solid #9884ff;
+  outline-offset: 3px;
+}
+@media (max-width: 690px) {
+  #language { margin-left: 4px; padding: 5px 2px; }
+}
 @media (max-width: 370px) {
-  #calibrate { padding: 6px; }
-  #calibrate svg { display: none; }
+  #calibrate { font-size: 0; gap: 0; padding: 6px; }
 }

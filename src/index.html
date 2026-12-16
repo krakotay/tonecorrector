@@ -1,37 +1,43 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ToneLab — Тренажёр китайских тонов</title>
+  <title data-i18n="pageTitle">ToneLab — Mandarin Tone Trainer</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
   <header><div class="wrap flex">
     <div class="brand"><svg viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="12" fill="#6b50ee"/><path d="M8 17v5m5-10v14m6-19v24m6-18v11m5-8v4" stroke="white" stroke-width="3" stroke-linecap="round"/></svg>Tone<span>Lab</span></div>
-    <div class="local"><i></i>Локальный режим</div>
-    <button id="calibrate"><i data-lucide="audio-lines"></i>Калибровка</button>
-    <button id="help"><i data-lucide="circle-help"></i>Как пользоваться</button>
+    <div class="local"><i></i><span data-i18n="local">Local mode</span></div>
+    <button id="calibrate"><i data-lucide="audio-lines"></i><span data-i18n="calibrate">Calibration</span></button>
+    <button id="help" aria-label="How to use" data-i18n-aria-label="help"><i data-lucide="circle-help"></i><span data-i18n="help">How to use</span></button>
+    <select id="language" aria-label="Interface language" data-i18n-aria-label="language">
+      <option value="auto" data-i18n="auto">Auto</option>
+      <option value="en" lang="en">English</option>
+      <option value="zh-CN" lang="zh-CN">简体中文</option>
+      <option value="ru" lang="ru">Русский</option>
+    </select>
   </div></header>
   <main class="wrap">
     <div class="intro flex">
-      <h1>Тренажёр тонов</h1>
-      <div class="tabs" role="group" aria-label="Темп речи">
-        <button id="slow" aria-pressed="true" title="С паузами между слогами"><i data-lucide="turtle"></i>Медленная речь</button>
-        <button id="fast" aria-pressed="false" title="Для связной речи"><i data-lucide="rabbit"></i>Быстрая речь</button>
+      <h1 data-i18n="heading">Mandarin Tone Trainer</h1>
+      <div class="tabs" role="group" aria-label="Speech pace" data-i18n-aria-label="pace">
+        <button id="slow" aria-pressed="true" title="Pause between syllables" data-i18n-title="slowHint"><i data-lucide="turtle"></i><span data-i18n="slow">Slow speech</span></button>
+        <button id="fast" aria-pressed="false" title="For connected speech" data-i18n-title="fastHint"><i data-lucide="rabbit"></i><span data-i18n="fast">Fast speech</span></button>
       </div>
     </div>
     <section class="card reference">
       <div class="flex phrase">
-        <label for="phrase"><i data-lucide="languages"></i>Фраза для сверки</label>
+        <label for="phrase"><i data-lucide="languages"></i><span data-i18n="phrase">Practice phrase</span></label>
         <div class="entry">
-          <input id="phrase" aria-label="Иероглифы или пиньинь для сверки" placeholder="Иероглифы или пиньинь · необязательно" autocomplete="off" spellcheck="false" value="妈 麻 马 骂">
+          <input id="phrase" aria-label="Chinese characters or pinyin for comparison" data-i18n-aria-label="phraseLabel" placeholder="Chinese characters or pinyin · optional" data-i18n-placeholder="phrasePlaceholder" autocomplete="off" spellcheck="false" value="妈 麻 马 骂">
           <div id="preview"></div>
         </div>
-        <button class="icon" id="clear" title="Убрать подсказку"><i data-lucide="x"></i></button>
+        <button class="icon" id="clear" title="Clear practice phrase" data-i18n-title="clear"><i data-lucide="x"></i></button>
         <div class="examples">
-          <button id="examples" aria-expanded="false"><i data-lucide="book-open"></i>Примеры<i data-lucide="chevron-down"></i></button>
+          <button id="examples" aria-expanded="false"><i data-lucide="book-open"></i><span data-i18n="examples">Examples</span><i data-lucide="chevron-down"></i></button>
           <div class="card" id="choices" hidden></div>
           <input type="file" id="textFile" accept=".txt,text/plain" hidden>
         </div>
@@ -42,75 +48,75 @@
     <div class="studio">
       <section class="card graph">
         <div class="flex heading">
-          <h2><i data-lucide="audio-lines"></i>Контур голоса</h2>
+          <h2><i data-lucide="audio-lines"></i><span data-i18n="pitch">Pitch contour</span></h2>
           <span id="source" class="badge"></span>
-          <button id="all" hidden>Вся запись</button>
-          <button id="expand" class="icon" title="Развернуть график"><i data-lucide="maximize-2"></i></button>
+          <button id="all" hidden data-i18n="wholeRecording">Full recording</button>
+          <button id="expand" class="icon" title="Expand graph" data-i18n-title="expandGraph"><i data-lucide="maximize-2"></i></button>
         </div>
-        <div id="plot" role="img" aria-label="Частота голоса в герцах и амплитуда записи по времени">
+        <div id="plot" role="img" aria-label="Voice pitch in hertz and waveform amplitude over time" data-i18n-aria-label="plotLabel">
           <canvas></canvas><div id="cursor" hidden></div><div id="tip" hidden></div>
         </div>
         <div class="controls flex">
-          <button id="record" class="primary"><i data-lucide="mic"></i><span>Начать запись</span></button>
-          <button id="play" class="round" title="Прослушать запись"><i data-lucide="play"></i></button>
+          <button id="record" class="primary"><i data-lucide="mic"></i><span data-i18n="startRecording">Start recording</span></button>
+          <button id="play" class="round" title="Play recording" data-i18n-title="playRecording"><i data-lucide="play"></i></button>
           <span id="time">00:00 <span>/ 00:04</span></span>
-          <button id="upload" title="Загрузить аудиофайл"><i data-lucide="upload"></i><span>Загрузить</span></button>
+          <button id="upload" title="Open audio file" data-i18n-title="uploadAudio"><i data-lucide="upload"></i><span data-i18n="upload">Open file</span></button>
           <input id="file" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac,.webm" hidden>
-          <button id="save" class="icon" title="Скачать запись в WAV"><i data-lucide="download"></i></button>
+          <button id="save" class="icon" title="Download WAV recording" data-i18n-title="downloadWav"><i data-lucide="download"></i></button>
         </div>
       </section>
       <section class="card analysis">
-        <div class="flex heading"><h2><i data-lucide="scan-line"></i>Разбор тонов</h2><span id="count"></span></div>
+        <div class="flex heading"><h2><i data-lucide="scan-line"></i><span data-i18n="toneAnalysis">Tone analysis</span></h2><span id="count"></span></div>
         <div id="notice" hidden></div>
         <div id="results"></div>
-        <div class="footnote"><i data-lucide="headphones"></i><span id="detail" aria-live="polite">Нажмите на слог, чтобы прослушать</span></div>
+        <div class="footnote"><i data-lucide="headphones"></i><span id="detail" aria-live="polite" data-i18n="selectSyllable">Select a syllable to hear it</span></div>
       </section>
     </div>
     <section class="card log">
       <div class="flex heading">
-        <h2><i data-lucide="terminal"></i>Лог анализа</h2>
-        <button id="copy"><i data-lucide="copy"></i><span>Скопировать</span></button>
-        <button class="icon" id="fold" aria-expanded="true" title="Свернуть лог"><i data-lucide="chevron-up"></i></button>
+        <h2><i data-lucide="terminal"></i><span data-i18n="analysisLog">Analysis log</span></h2>
+        <button id="copy"><i data-lucide="copy"></i><span data-i18n="copy">Copy</span></button>
+        <button class="icon" id="fold" aria-expanded="true" title="Collapse log" data-i18n-title="collapseLog"><i data-lucide="chevron-up"></i></button>
       </div>
       <pre id="log" tabindex="0"></pre>
     </section>
   </main>
   <dialog id="calibration" aria-labelledby="calTitle">
-    <div class="flex heading"><h2 id="calTitle">Калибровка голоса</h2><button class="icon" id="calClose" title="Закрыть калибровку"><i data-lucide="x"></i></button></div>
-    <p id="calIntro">Протяните «а» сначала повыше, затем пониже. Выберите удобную высоту и удерживайте её по 2 секунды.</p>
-    <div class="calLevels"><div>Выше<strong id="calHigh"></strong></div><div>Ниже<strong id="calLow"></strong></div></div>
+    <div class="flex heading"><h2 id="calTitle" data-i18n="calTitle">Voice calibration</h2><button class="icon" id="calClose" title="Close calibration" data-i18n-title="calClose"><i data-lucide="x"></i></button></div>
+    <p id="calIntro" data-i18n="calIntro">Sustain an “ah” at a comfortable higher pitch, then at a comfortable lower pitch. Hold each for 2 seconds.</p>
+    <div class="calLevels"><div><span data-i18n="higher">Higher</span><strong id="calHigh"></strong></div><div><span data-i18n="lower">Lower</span><strong id="calLow"></strong></div></div>
     <div id="calLive" hidden>
       <div class="flex"><strong id="calStep" aria-live="polite"></strong><b id="calHz"></b></div>
-      <canvas id="calGraph" aria-label="Высота голоса за последние три секунды"></canvas>
+      <canvas id="calGraph" aria-label="Voice pitch over the last three seconds" data-i18n-aria-label="calGraph"></canvas>
       <progress id="calProgress" max="2" value="0"></progress>
     </div>
     <p id="calStatus" role="status"></p>
     <div class="flex calActions">
-      <button id="calStart" class="primary">Начать калибровку</button>
-      <button id="calSkip">Пропустить</button>
+      <button id="calStart" class="primary" data-i18n="startCalibration">Start calibration</button>
+      <button id="calSkip" data-i18n="skip">Skip</button>
     </div>
     <div class="flex calActions" id="calFiles">
-      <button id="calSave"><i data-lucide="download"></i>Скачать JSON</button>
-      <button id="calLoad"><i data-lucide="upload"></i>Загрузить JSON</button>
+      <button id="calSave"><i data-lucide="download"></i><span data-i18n="downloadJson">Download JSON</span></button>
+      <button id="calLoad"><i data-lucide="upload"></i><span data-i18n="openJson">Open JSON</span></button>
       <input type="file" id="calFile" accept=".json,application/json" hidden>
-      <button id="calReset">Сбросить</button>
+      <button id="calReset" data-i18n="reset">Reset</button>
     </div>
   </dialog>
-  <dialog id="guide">
-    <div class="flex heading"><h2>Как пользоваться</h2><button class="icon" id="close" title="Закрыть"><i data-lucide="x"></i></button></div>
-    <p>При открытии звучание можно проверить на <b>синтетическом демо</b> из четырёх гласных. Это пример работы графика, а не образец речи носителя.</p>
-    <h3>1. Задайте цель или очистите поле</h3>
-    <p>Введите фразу или откройте TXT через «Примеры». Подойдут иероглифы или пиньинь с тонами, например <b>你好</b>, <b>nǐ hǎo</b> или <b>ni3 hao3</b>. Нейтральный тон обозначьте 5 или 0. Для 谢谢 подойдут xièxie и xie4xie5. Для многозначных иероглифов проверьте чтение в поле и при необходимости укажите пиньинь.</p>
-    <p>В паре третьих тонов первый заменяется на второй. Запятая разделяет группы. Для иероглифов словарь также учитывает изменения 一 и 不. В пиньине указывайте их произносимый тон.</p>
-    <h3>2. Запишите голос</h3>
-    <p>При первой записи можно измерить диапазон голоса. Удерживайте «а» две секунды повыше и две пониже. Фиолетовая линия на графике записи обозначает верхнюю границу, зелёная — нижнюю. Профиль хранится в браузере. В меню «Калибровка» его можно перенести через JSON.</p>
-    <p>В медленном режиме делайте паузы между слогами. В быстром говорите связно, границы будут приблизительными. Запишите до 60 секунд или откройте аудиофайл до 32 МБ. Звук обрабатывается в этом окне, после перезагрузки запись исчезнет.</p>
-    <h3>3. Проверьте контур</h3>
-    <p>Линия показывает основную частоту (Гц), волна под ней — амплитуду. Пробелы в линии означают, что устойчивой частоты нет. Нажмите на график для воспроизведения с нужного места или выберите отдельный слог. В длинной записи выбранный участок откроется крупнее.</p>
-    <p>Номер тона — гипотеза по форме. Ровный контур сам по себе не доказывает высокий регистр. Сокращённый третий и нейтральный тоны неоднозначны. Программа не распознаёт слова. Тон 5 определяется по короткому тихому слогу после ударного. При слабом сигнале «5 тон?» означает, что высоту измерить не удалось. Для повторов фразы делайте паузу от 0,6 с между попытками и короче внутри фразы.</p>
-    <p>Лог содержит текст подсказки, частоты и результаты сверки. Для разбора можно скопировать его и отдельно сохранить WAV.</p>
-    <button class="primary" id="demo">Открыть демо заново</button>
-    <details><summary>Лицензии библиотек и шрифта</summary><pre id="licenses"></pre></details>
+  <dialog id="guide" aria-labelledby="guideTitle">
+    <div class="flex heading"><h2 id="guideTitle" data-i18n="help">How to use</h2><button class="icon" id="close" title="Close" data-i18n-title="close"><i data-lucide="x"></i></button></div>
+    <p data-i18n="guideDemo">Try the <b>synthetic demo</b> with four vowel sounds when you open the page. It shows how the graph works. Use a native speaker’s recording as a pronunciation model.</p>
+    <h3 data-i18n="guideTarget">1. Enter a practice phrase or clear the field</h3>
+    <p data-i18n="guideTargetInput">Type a phrase or open a TXT file from Examples. Use Chinese characters or pinyin with tone marks or numbers, for example <b>你好</b>, <b>nǐ hǎo</b>, or <b>ni3 hao3</b>. Use 5 or 0 for the neutral tone. For 谢谢, you can enter xièxie or xie4xie5. If a character has several readings, check the preview and enter pinyin if needed.</p>
+    <p data-i18n="guideSandhi">When two third tones occur together, the first becomes a second tone. Use commas to separate groups. For Chinese characters, the dictionary also accounts for tone changes in 一 and 不. When entering pinyin, use the tones you pronounce.</p>
+    <h3 data-i18n="guideRecord">2. Record your voice</h3>
+    <p data-i18n="guideCal">You can measure your vocal range before your first recording. Hold “ah” for two seconds at a higher pitch, then for two seconds at a lower pitch. On the recording graph, purple marks the upper limit and green the lower limit. Your browser saves the profile. Use the Calibration menu to transfer it as JSON.</p>
+    <p data-i18n="guidePace">In slow mode, pause between syllables. In fast mode, speak naturally. The app estimates syllable boundaries. Record up to 60 seconds or open an audio file up to 32 MB. This tab processes the audio locally and clears it when you reload.</p>
+    <h3 data-i18n="guideCheck">3. Check the pitch contour</h3>
+    <p data-i18n="guideGraph">The line shows fundamental frequency in hertz. The waveform underneath shows amplitude. Gaps indicate that the app could not measure a stable pitch. Click the graph to play from that point, or select a syllable. For long recordings, the app zooms in on the selected syllable.</p>
+    <p data-i18n="guideAccuracy">The app estimates tones from the pitch contour. Check by ear whether a flat contour is high enough. A shortened third tone and the neutral tone can be hard to identify. The app does not recognize words. It looks for a short, quiet syllable after a stressed one to estimate tone 5. With a weak signal, “Tone 5?” means the app could not measure pitch. When repeating a phrase, pause for at least 0.6 seconds between attempts and use shorter pauses within the phrase.</p>
+    <p data-i18n="guideLog">The log includes the practice phrase, frequencies and comparison results. To share them for review, copy the log and save the WAV recording separately.</p>
+    <button class="primary" id="demo" data-i18n="reopenDemo">Reload demo</button>
+    <details><summary data-i18n="licenses">Library and font licenses</summary><pre id="licenses"></pre></details>
   </dialog>
   <script type="module" src="./main.ts"></script>
 </body>

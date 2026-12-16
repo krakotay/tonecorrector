@@ -1,5 +1,12 @@
+import { LocalizedError } from './i18n'
+
 // The acoustic path has no text input or dictionary dependencies.
 export type Mode = 'slow' | 'fast'
+type SegmentReason =
+  | 'tooFewFrames' | 'unclearBoundaries' | 'octaveJump' | 'manyGaps' | 'unclearShape'
+  | 'pitchGap' | 'shortFall' | 'riseThenFlat' | 'riseBeforeFall' | 'possibleNeutral'
+  | 'possibleShortThird' | 'flatLow'
+
 export type Tone = 1 | 2 | 3 | 4 | 5
 export type Frame = { t: number; hz: number | null; rms: number; level?: number; quality: number }
 export type Voice = Frame & { hz: number }
@@ -9,7 +16,7 @@ type Pitched = {
   points: Voice[]
   shortThird?: boolean
   tone: Tone | null
-  reason: string
+  reason: SegmentReason | ''
   interrupted: boolean
   first: number
   last: number
@@ -27,7 +34,7 @@ export type Segment =
       points: []
       first: null
       interrupted: false
-      reason: string
+      reason: SegmentReason | ''
     }
 export const hop = 0.01
 export const limit = 60
@@ -75,7 +82,7 @@ export class Tracker {
   private readonly diff: Float32Array
   readonly frames: Frame[] = []
   constructor(readonly sampleRate: number) {
-    if (sampleRate < 8000 || sampleRate > 192000) throw Error('Поддерживается частота 8–192 кГц.')
+    if (sampleRate < 8000 || sampleRate > 192000) throw new LocalizedError('unsupportedRate')
     this.stride = Math.max(1, Math.floor(sampleRate / 12000))
     this.rate = sampleRate / this.stride
     this.lag = Math.ceil(this.rate / 65)
@@ -186,13 +193,13 @@ export function classify(points: Voice[], mode: Mode): Pitched {
     fall > 2.4 &&
     st(top, hz[n - 3]) > 0.9 &&
     hz.slice(-4).every((v, i) => v <= hz[n - 5 + i] * 1.01)
-  let reason = '',
+  let reason: Segment['reason'] = '',
     tone: Tone | null = null
-  if (n < settings[mode].min) reason = 'Слишком мало кадров с голосом'
-  else if (end - start > (mode === 'slow' ? 1.6 : 0.85)) reason = 'Длинный участок без чёткой границы слогов'
+  if (n < settings[mode].min) reason = 'tooFewFrames'
+  else if (end - start > (mode === 'slow' ? 1.6 : 0.85)) reason = 'unclearBoundaries'
   else if (hz.some((h, i) => i && Math.abs(st(h, hz[i - 1])) > 5))
-    reason = 'Скачок частоты, возможна ошибка октавы'
-  else if ((n * hop) / (end - start + hop) < (interrupted ? 0.52 : 0.7)) reason = 'Много разрывов голоса'
+    reason = 'octaveJump'
+  else if ((n * hop) / (end - start + hop) < (interrupted ? 0.52 : 0.7)) reason = 'manyGaps'
   else if (pos > 0.15 && pos < 0.85 && st(first, bottom) > 1.65 && st(last, bottom) > 1.65) tone = 3
   else if (fallingVowel) tone = 4
   else if (peakAt > 0.18 && peakAt < 0.8 && st(top, last) > 4 && st(top, quantile(hz.slice(-side), 0.25)) > 5)
@@ -204,11 +211,11 @@ export function classify(points: Voice[], mode: Mode): Pitched {
     tone = 1
   else if (delta > 1.8 && st(top, last) < 1.4 && st(first, bottom) < 1.65) tone = 2
   else if (delta < -1.8 && st(top, first) < 1.4 && st(last, bottom) < 1.65) tone = 4
-  else reason = 'Форма неоднозначна'
-  if (tone && interrupted) reason = 'В середине пропала частота. Граница слога и тон неуверенные'
-  else if (tone === 4 && fallingVowel && fall < 4) reason = 'Короткий спад в конце. Четвёртый тон неуверенный'
-  else if (tone === 1 && delta > 1.8) reason = 'Сначала подъём, затем ровный участок. Проверьте начало слога'
-  else if (tone === 4 && st(top, first) > 2) reason = 'Перед спадом был подъём. Проверьте начало слога'
+  else reason = 'unclearShape'
+  if (tone && interrupted) reason = 'pitchGap'
+  else if (tone === 4 && fallingVowel && fall < 4) reason = 'shortFall'
+  else if (tone === 1 && delta > 1.8) reason = 'riseThenFlat'
+  else if (tone === 4 && st(top, first) > 2) reason = 'riseBeforeFall'
   return { start, end, points, interrupted, first, last, bottom, top, delta, quality, tone, reason }
 }
 
@@ -344,7 +351,7 @@ function weakVowel(frames: Frame[], prev: Pitched, until: number): Segment | und
       points: [],
       first: null,
       interrupted: false,
-      reason: 'Возможен нейтральный тон. Слышен короткий тихий звук без устойчивой высоты',
+      reason: 'possibleNeutral',
     }
   }
 }

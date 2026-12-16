@@ -1,15 +1,10 @@
+import { LocalizedError, t } from './i18n'
 import { convert, pinyin } from 'pinyin-pro'
-import type { Segment, Tone } from './analysis'
+import type { Segment } from './analysis'
 
 export type Target = { label: string; mark: string; tone: number; base: number; ambiguous: boolean }
-export const names = ['Неясный', 'Ровный', 'Восходящий', 'Нисходяще-восходящий', 'Нисходящий', 'Нейтральный']
-export const advice = [
-  'Произнесите слог короче и тише предыдущего.',
-  'Удерживайте ноту ровно в верхней части своего диапазона.',
-  'Начните со средней высоты и поднимите голос к концу.',
-  'Опуститесь ниже, затем поднимите голос. В связной речи подъём может исчезнуть.',
-  'Начните высоко и резко опустите голос.',
-]
+const advice = ['adviseNeutral', 'adviseFirst', 'adviseSecond', 'adviseThird', 'adviseFourth'] as const
+const descriptions = ['describeFirst', 'describeSecond', 'describeThird', 'describeFourth', 'describeNeutral'] as const
 const syllables = new Set(
   `a ai an ang ao e ei en eng er o ou m n ng hm hng ê
 ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu
@@ -45,11 +40,7 @@ function latin(token: string): Target {
   const tone = Number(numeric.at(-1)) % 5
   const mark = tone === 0 ? base : convert(numeric)
   if (!syllables.has(base) || !Number.isInteger(tone) || (!digits && (mark !== clean || !tone))) {
-    throw Error(
-      'Проверьте «' +
-        token +
-        '». Нужен один слог с тоном, например nǐ, hao3 или ma5. Между слогами ставьте пробел.',
-    )
+    throw new LocalizedError('invalidPinyin', [token])
   }
   return { label: token, mark, tone, base: tone, ambiguous: false }
 }
@@ -81,7 +72,7 @@ function markedWord(word: string): Target[] {
     }
   }
   const matches = ways[word.length]
-  if (matches.length !== 1) throw Error('Разделите «' + word + '» на слоги пробелами и проверьте тоны.')
+  if (matches.length !== 1) throw new LocalizedError('splitPinyin', [word])
   return matches[0]
 }
 
@@ -91,7 +82,7 @@ const neutralWords =
 
 export function parse(text: string): Target[] {
   if (!text.trim()) return []
-  if (text.length > 500) throw Error('Фраза длиннее 500 символов.')
+  if (text.length > 500) throw new LocalizedError('longPhrase')
   const out: Target[] = []
   for (const phrase of text.normalize('NFC').split(/[，。！？、,.!?；;\n]+/)) {
     const group: Target[] = []
@@ -107,7 +98,7 @@ export function parse(text: string): Target[] {
           weak.add([...word.slice(0, match.index)].length + 1)
         }
         actual.forEach((v, i) => {
-          if (!v.isZh || !v.pinyin) throw Error('Нет чтения для «' + v.origin + '». Введите пиньинь.')
+          if (!v.isZh || !v.pinyin) throw new LocalizedError('unknownReading', [v.origin])
           group.push({
             label: v.origin,
             mark: weak.has(i) ? convert(v.pinyin, { format: 'toneNone' }) : v.pinyin,
@@ -134,7 +125,7 @@ export function parse(text: string): Target[] {
     }
     out.push(...group)
   }
-  if (!out.length) throw Error('В подсказке нет слогов.')
+  if (!out.length) throw new LocalizedError('emptyPhrase')
   return out
 }
 
@@ -162,36 +153,26 @@ export function align(parts: Segment[], targets: Target[]): Target[] {
 }
 
 export type Verdict = { kind: 'match' | 'miss' | 'info'; message: string }
+export function segmentReason(s: Segment) {
+  return s.reason ? t(s.reason) : ''
+}
+
 export function compare(s: Segment, target?: Target): Verdict {
-  if (!s.tone) return { kind: 'info', message: s.reason + '. Попробуйте произнести слог отдельно.' }
-  if (s.first !== null && s.shortThird) return { kind: 'info', message: s.reason + '.' }
-  if (s.interrupted || (s.tone === 5 && s.reason)) return { kind: 'info', message: s.reason + '.' }
-  if (s.reason && (!target || target.tone === s.tone)) return { kind: 'info', message: s.reason + '.' }
-  if (!target) return { kind: 'info', message: 'Без сверки. ' + description(s.tone) }
-  if (target.ambiguous) return { kind: 'info', message: 'Цепочка третьих тонов. Расставьте паузы запятыми.' }
+  const reason = segmentReason(s)
+  if (!s.tone) return { kind: 'info', message: t('isolateSyllable', reason) }
+  const reasonOnly = t('reason', reason)
+  if (s.first !== null && s.shortThird) return { kind: 'info', message: reasonOnly }
+  if (s.interrupted || (s.tone === 5 && s.reason)) return { kind: 'info', message: reasonOnly }
+  if (s.reason && (!target || target.tone === s.tone)) return { kind: 'info', message: reasonOnly }
+  if (!target) return { kind: 'info', message: t('noComparison', t(descriptions[s.tone - 1])) }
+  if (target.ambiguous) return { kind: 'info', message: t('ambiguousTarget') }
   if (target.tone === 0)
     return s.tone === 5
-      ? { kind: 'match', message: 'Короткий безударный слог. Признаки нейтрального тона совпали.' }
-      : { kind: 'info', message: 'Нейтральный тон не подтверждён. ' + advice[0] }
+      ? { kind: 'match', message: t('neutralMatched') }
+      : { kind: 'info', message: t('neutralUnconfirmed', t(advice[0])) }
   if (s.tone === target.tone)
-    return { kind: 'match', message: 'Контур совпал с ' + target.mark + '. ' + description(s.tone) }
+    return { kind: 'match', message: t('contourMatched', target.mark, t(descriptions[s.tone - 1])) }
   if (target.tone === 3 && (s.tone === 4 || s.tone === 1))
-    return {
-      kind: 'info',
-      message:
-        'Цель ' +
-        target.mark +
-        '. Возможен сокращённый третий тон. Проверьте, достаточно ли низко прозвучал слог.',
-    }
-  return { kind: 'miss', message: 'Цель ' + target.mark + ' (Т' + target.tone + '). ' + advice[target.tone] }
-}
-function description(t: Tone) {
-  return [
-    '',
-    'Ровность видна, высоту регистра нужно проверить на слух.',
-    'Слышен подъём.',
-    'Есть спад и подъём.',
-    'Высота снижается.',
-    'Слог короче и тише предыдущего.',
-  ][t]
+    return { kind: 'info', message: t('targetShortThird', target.mark) }
+  return { kind: 'miss', message: t('contourMiss', target.mark, target.tone, t(advice[target.tone])) }
 }

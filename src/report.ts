@@ -1,6 +1,7 @@
+import { t } from './i18n'
 import type { Clip } from './audio'
 import type { Mode, Segment } from './analysis'
-import { align, compare, type Target } from './reference'
+import { align, compare, segmentReason, type Target } from './reference'
 export function report(
   c: Clip,
   mode: Mode,
@@ -57,6 +58,7 @@ export function report(
   parts.forEach((s, i) => {
     const target = aligned[i]
     const v = compare(s, target)
+    const reason = segmentReason(s)
     lines.push(
       '#' +
         (i + 1) +
@@ -82,8 +84,8 @@ export function report(
             s.quality.toFixed(2) +
             '  ') +
         (target ? target.mark + ' ' + v.kind : '–') +
-        (s.reason && s.tone ? '  ' + s.reason : '') +
-        (v.kind === 'match' || (!target && s.tone) || v.message === s.reason + '.' ? '' : '  ' + v.message),
+        (reason && s.tone ? '  ' + reason : '') +
+        (v.kind === 'match' || (!target && s.tone) || v.message === t('reason', reason) ? '' : '  ' + v.message),
     )
   })
   // Lossless w.r.t. rounded raw Hz: zero runs are unvoiced, signed differences elsewhere.
@@ -109,7 +111,7 @@ export function report(
   lines.push(
     'F0 Hz @' +
       (frames.length ? frames[0].t.toFixed(4) : '–') +
-      's, step=10ms, ±delta, _N=unvoiced ×N, =N=repeat ×N | ' +
+      's, ' + t('trackLegend') + ' | ' +
       track,
   )
   return lines.join('\n')
