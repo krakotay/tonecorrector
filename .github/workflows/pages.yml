@@ -37,5 +37,8 @@ jobs:
         with:
           path: dist
 
+      # Allow the uploaded Pages artifact to become visible to the deployment API.
+      - run: sleep 10
+
       - id: deployment
         uses: actions/deploy-pages@v4
