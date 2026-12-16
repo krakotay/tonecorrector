@@ -270,7 +270,7 @@ function glyph(part: Segment) {
 function renderRows() {
   const scroll = results.scrollTop
   results.replaceChildren()
-  detail.textContent = live ? t('preliminary') + ' · ' + current.tracker.detector : t('selectSyllable')
+  detail.textContent = t('selectSyllable')
   message(el('notice'), live ? '' : warning())
   const aligned = live ? [] : align(parts, targets)
   const n = parts.length
@@ -390,14 +390,12 @@ async function finishClip(c: Clip, next = detector) {
     state()
     el('inference').hidden = false
     try {
-      const prepared = c.tracker.detector === next ? c : { ...clip(c.pcm, c.rate, c.source, next), date: c.date }
-      await infer(prepared)
-      c = prepared
+      await infer(c)
     } catch (error) {
       // Preserve a new microphone recording even if inference fails.
-      if (c.source === 'mic' && c.tracker.detector !== next && c !== current) {
-        detector = c.tracker.detector
-        setClip(c)
+      if (c.source === 'mic' && detector === 'FCPE') {
+        detector = 'pYIN'
+        setClip({ ...clip(c.pcm, c.rate, c.source), date: c.date })
       }
       detectorSelect.value = detector
       busy = false
@@ -450,7 +448,9 @@ rec.onclick = async () => {
   clearError()
   busy = true
   state()
+  const beforeRecording = current
   const failed = (e: unknown) => {
+    current = beforeRecording
     busy = live = false
     stopMic = undefined
     state()
@@ -458,18 +458,14 @@ rec.onclick = async () => {
     fail(e)
   }
   try {
-    let last = -Infinity
     stopMic = await capture(
       (c) => {
         current = c
-        if (performance.now() - last >= 100) {
-          last = performance.now()
-          render()
-        }
+        render()
       },
       (c) => void finishClip(c),
       failed,
-      detector === 'FCPE' ? 'pYIN' : detector,
+      detector,
     )
     live = true
     busy = false

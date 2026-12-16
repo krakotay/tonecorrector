@@ -40,6 +40,7 @@ export async function capture(
   complete: (c: Clip) => void,
   fail: (e: unknown) => void,
   detector: Detector = 'pYIN',
+  calibration = false,
 ) {
   const localDocument = location.protocol === 'content:' || location.protocol === 'file:'
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)
@@ -118,9 +119,10 @@ export async function capture(
     const date = new Date().toISOString()
     let length = 0
     input = ctx.createMediaStreamSource(stream)
-    node = new AudioWorkletNode(ctx, 'capture', { channelCount: 1, channelCountMode: 'explicit' })
+    node = new AudioWorkletNode(ctx, 'capture', { channelCount: 1, channelCountMode: 'explicit', processorOptions: { capacity: pcm.length } })
     node.onprocessorerror = () => abort(new LocalizedError('workletError'))
     stream.getAudioTracks()[0].onended = () => abort(new LocalizedError('micDisconnected'))
+    stream.getAudioTracks()[0].onmute = () => abort(new LocalizedError('micGap'))
     ctx.addEventListener('statechange', state)
     const watchdog = () => {
       window.clearTimeout(timer)
@@ -130,19 +132,22 @@ export async function capture(
     node.port.onmessage = ({ data }) => {
       if (done) return
       try {
-        if (data === 'end') {
+        if (data.type === 'gap') throw new LocalizedError('micGap')
+        if (data.type === 'end') {
           close()
-          if (!length) throw new LocalizedError('micEmpty')
-          complete({ pcm: pcm.slice(0, length), tracker, rate, date, source: 'mic' })
+          if (!data.length) throw new LocalizedError('micEmpty')
+          if (data.elapsed !== data.length || data.length > data.pcm.length || data.length < length)
+            throw new LocalizedError('micGap')
+          const recording = data.pcm.slice(0, data.length)
+          if (!calibration) tracker.update(recording, recording.length)
+          complete({ pcm: recording, tracker, rate, date, source: 'mic' })
           return
         }
         if (!stopping) watchdog()
-        const chunk = (data as Float32Array).subarray(0, pcm.length - length)
-        pcm.set(chunk, length)
-        length += chunk.length
-        tracker.update(pcm, length)
+        pcm.set(data.pcm, data.offset)
+        length = data.offset + data.pcm.length
+        if (calibration) tracker.update(pcm, length)
         update({ pcm: pcm.subarray(0, length), tracker, rate, date, source: 'mic' })
-        if (length === pcm.length) stop()
       } catch (e) {
         close()
         fail(e)
