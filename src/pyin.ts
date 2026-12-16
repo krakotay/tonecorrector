@@ -28,8 +28,10 @@ function observations(diff: Float32Array, rate: number): Candidate[] {
   }
   // With no eligible trough, assign a small prior to the global minimum.
   if (dips.length) dips.find(d => d.quality === depths.at(-1))!.probability += (1 - integrated) * 0.01
+  if (dips.some(d => d.hz! > 500 && d.probability > 0.5)) return [{ hz: null, quality: 0, probability: 1 }]
+  // Spread unvoiced likelihood over the roughly three-octave search range.
   const voiced = dips.filter(d => d.hz! >= 65 && d.hz! <= 500 && d.probability > 1e-6)
-  return [...voiced, { hz: null, quality: 0, probability: 1 - voiced.reduce((s,d) => s + d.probability, 0) }]
+  return [...voiced, { hz: null, quality: 0, probability: (1 - voiced.reduce((s,d) => s + d.probability, 0)) / 32 }]
 }
 
 // Sparse Viterbi lattice over actual interpolated pitches and an unvoiced

@@ -207,3 +207,19 @@ describe('Калибровка', () => {
     expect(compare(parts[0], parse('hen3')[0]).kind).toBe('info')
   })
 })
+
+test('Потеря F0 внутри гласной и настоящая пауза различаются без подсказки', () => {
+  for (const tone of [3, 4] as const) {
+    const frames = Array.from({ length: 44 }, (_, i) => ({
+      t: i / 100, rms: 0.05, level: 0.1, quality: 0.93,
+      hz: i < 20 ? (tone === 3 ? 115 - i : 155 - i) : i < 30 ? null : (tone === 3 ? 105 : 100),
+    }))
+    const parts = segments(frames, 'slow')
+    expect(parts.map(s => s.tone)).toEqual([tone])
+    expect(parts[0].interrupted).toBe(true)
+    expect(parts[0].points.length).toBe(34)
+    expect(compare(parts[0], parse('ma' + tone)[0]).kind).toBe('info')
+    for (const f of frames) if (!f.hz) f.rms = f.level = 0
+    expect(segments(frames, 'slow')).toHaveLength(2)
+  }
+})

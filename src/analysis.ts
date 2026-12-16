@@ -92,8 +92,9 @@ export class Tracker {
     this.lag = Math.ceil(this.rate / 65)
     this.window = new Float32Array(Math.round(this.rate * 0.021) + this.lag + 1)
     const hp = section(sampleRate, 65, true),
-      lp1 = section(sampleRate, 320),
-      lp2 = section(sampleRate, 320)
+      cutoff = this.pyin ? 500 : 320,
+      lp1 = section(sampleRate, cutoff),
+      lp2 = section(sampleRate, cutoff)
     this.filter = (v) => lp2(lp1(hp(v)))
     this.ring = new Float32Array(this.window.length * this.stride)
     this.diff = new Float32Array(this.lag + 2)
@@ -131,7 +132,7 @@ export class Tracker {
         if (short && short.hz < previous && st(previous, short.hz) < 3) pitch = short
       }
       this.frames.push({ t, rms, level, hz: pitch ? pitch.hz : null, quality: pitch ? pitch.quality : 0 })
-      this.pyin?.update(this.frames, rms >= 0.002 ? this.diff : null, this.rate)
+      this.pyin?.update(this.frames, rms >= 0.002 && level >= 0.005 ? this.diff : null, this.rate)
       this.cursor = Math.round(this.frames.length * hop * sampleRate)
     }
   }
@@ -309,6 +310,26 @@ export function segments(frames: Frame[], mode: Mode): Segment[] {
   const result: Pitched[] = []
   for (const s of groups) {
     const prev = result.at(-1)
+    // A continuous vowel can lose periodicity without an acoustic pause.
+    // Keep only measured points. A contour inferred across the gap is
+    // always reported as uncertain, never as a successful match.
+    if (prev && !prev.interrupted && !s.interrupted && prev.points.length >= settings.slow.min &&
+        s.start - prev.end > 0.08 && s.start - prev.end <= 0.16 && s.end - prev.start < 0.85) {
+      const gap = frames.slice(Math.round((prev.end - frames[0].t) / hop) + 1,
+        Math.round((s.start - frames[0].t) / hop))
+      const floor = 0.25 * Math.min(quantile(prev.points.map(level), 0.5), quantile(s.points.map(level), 0.5))
+      const recovery = st(s.last, prev.last)
+      const dip = prev.delta < -2 && recovery > 1 && recovery < 5 && s.delta > -1
+      const edge = prev.points.at(-1)!.hz
+      const drop = st(edge, s.first)
+      const fall = s.points.length >= 4 && drop > 2 && drop < 9 && s.delta < 1 &&
+        st(prev.top, edge) > 1 && edge < prev.points.at(-3)!.hz && st(prev.top, prev.first) < 2
+      if ((dip || fall) && gap.length && gap.every(f => level(f) >= floor)) {
+        const merged = classify([...prev.points, ...s.points], mode)
+        result[result.length - 1] = { ...merged, tone: dip ? 3 : 4, interrupted: true, reason: 'pitchGap' }
+        continue
+      }
+    }
     // Creaky voice can suppress periodicity near the bottom of T3.
     // Only group a descent and recovery if energy persists through the gap.
     if (
